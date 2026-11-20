@@ -271,16 +271,27 @@ starting `sim_ctrl`.
 | Start | `3` Cartesian control | — |
 
 **Teach in sim.** Gazebo has no hand-guiding, and Unitree's own key `7` records all-zero joints
-in sim (it saves `getQFiltered()`, and only the real arm's UDP interface runs that filter). Use
-`python3 z1_controller/sim/z1_teach_sim.py` **on the host** in its own terminal instead. It
-re-runs itself in `z1sim` and only listens to the joint states. Run only one `roslaunch` at a time: Ctrl-C
-the old one first, or a joint goes silent and the recorder says which one.
-1. Press `s`. It beeps and shows a red `RECORDING` banner, then a live line with the time, the
-   row count and the joint angles.
+in sim (it saves `getQFiltered()`, and only the real arm's UDP interface runs that filter). Use the
+*Z1 teach* panel in the top-left corner of the Gazebo window instead. It only listens to the joint
+states. Run only one `roslaunch` at a time: Ctrl-C the old one first, or a joint goes silent and the
+panel says which one.
+1. Click **Start recording** (red, enabled once the sim is playing). The panel shows `● REC`, the
+   time, the row count and the joint angles.
 2. Move the arm with `sim_ctrl` (`2` / `3` or the gamepad).
-3. Press `s` again. It shows a green `STOPPED` banner and asks `Type in the name of this record:`.
+3. Click **Stop recording**. A dialog asks for the name of the record. Cancel or an empty name
+   offers to discard the take.
 4. It saves `z1_controller/config/Traj_<name>.csv`, which is the file the real teach mode writes.
    Replay it with `2` → `8` → `<name>`, on the real `z1_ctrl` or in `sim_ctrl`.
+
+The panel is a gzclient GUI plugin (`z1_ext_gazebo/src/z1_teach_panel.cc`, built by `catkin_make` in
+the container). Only `z1_*.launch` files load it: they start gzclient through
+`launch/include/z1_gui.launch`, which passes `--gui-client-plugin libz1_teach_panel.so`. Plain
+Gazebo and `unitree_gazebo`'s launch files stay stock. A new `z1_*.launch` should include that file
+and pass `gui:=false` to `empty_world.launch`. The output folder can be changed with
+`teach_dir:=...`.
+
+No GUI (SSH, headless)? `python3 z1_controller/sim/z1_teach_sim.py` **on the host** is the same
+recorder in a terminal. It re-runs itself in `z1sim`, and `s` starts and stops recording.
 
 The format is libZ1's: `i, q1..q6, gripperQ, qd1..qd6, gripperQd,` per 4 ms tick, with q/qd
 low-passed at 3 Hz like on the real arm. Names may use letters, digits, `_` and `-`. It asks
