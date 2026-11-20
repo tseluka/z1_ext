@@ -167,7 +167,7 @@ with it unchanged.
     - `2`: joint control (q/a, w/s, e/d, r/f, t/g, y/h move joints 1–6).
     - `3`: Cartesian control.
     - `1`: passive.
-    - `=`: calibration. In the rail sim it also sends the carriage to the left end (−0.52 m).
+    - `=`: calibration. In the rail sim it also homes the carriage to the − limit switch.
     - `x` / `z` (hold): move the 7th-axis carriage +x / −x (rail sim only, see below).
 
 12. Terminal 3 (SDK mode only): run an example:
@@ -180,9 +180,11 @@ with it unchanged.
 ## Z1 on the 7th-axis rail (optional)
 
 `z1_ext_gazebo/` is a catkin package that puts the arm on the 7th-axis rail from
-`cad/whole12.zip`, with the parts unpacked in `cad/whole12/`. The carriage slides on a
-prismatic joint, `rail_joint` (x axis, ±0.52 m, which is where the runners reach the
-hard stops), and the arm rides on the carriage's steel plate.
+`cad/whole12.zip` (parts in `cad/whole12/`). Masses and inertia come from
+`cad/mass_properties/`, the wooden design with gear B, rack B and the motor on the carriage.
+The carriage slides on a prismatic joint, `rail_joint`. It runs along x, ±0.52 m, which is where the
+runners reach the hard stops. It is driven like a 57HD6013-03 stepper on a TB6600: 75 N max,
+0.5 m/s max. The arm rides on the carriage's steel plate.
 
 One time (in the container), link it into the workspace and rebuild:
 
@@ -196,36 +198,46 @@ Then use this instead of step 10:
 `Started controllers:` must now also list `rail_controller`. Steps 11 and 12 are
 unchanged: the model is still named `z1_gazebo`, so `sim_ctrl` finds it.
 Keyboard control of the carriage is in `sim_ctrl k` (rebuild it after pulling: step 7).
-Hold `x` to move +x and `z` to move −x, at 0.1 m/s, stopping at ±0.52 m. It works in
+Hold `x` to move +x and `z` to move −x, at 0.2 m/s with 0.5 m/s² ramps, braking to stop
+at the ±0.50 m soft limits. It works in
 every arm state, with the arm keys unchanged. At startup it waits for Gazebo's
 `/z1_gazebo/joint_states` and starts from the carriage's current position. It prints
 `[rail] keyboard jog on …` when ready; on plain `z1.launch` it prints `rail jog off`.
 To change the speed or limits, set them before starting `sim_ctrl`, e.g.
-`rosparam set /z1_controller/rail_speed 0.2` (also `rail_lower`, `rail_upper`, in m).
-Entering calibration (`=`) moves the carriage, at the same speed, to `rail_calib_pos`
-(default: `rail_lower`, the left end). It moves only if the arm really enters calibration.
-Holding `x` or `z` during that move cancels it. `[rail] at calibration position` is
-printed when the carriage arrives.
+`rosparam set /z1_controller/rail_speed 0.2` (also `rail_accel` in m/s², and `rail_lower`,
+`rail_upper` in m).
+Entering calibration (`=`) homes the carriage like the real axis would:
+- It drives −x at `rail_home_speed` (0.05 m/s) until the − limit switch trips (`rail_switch_pos`, −0.503 m).
+- Then it backs off `rail_home_backoff` (5 mm) and prints `[rail] homed at …`.
+
+It moves only if the arm really enters calibration, and holding `x` or `z` cancels it.
 SDK mode doesn't drive the rail. There, or from any other shell, command it directly (metres):
 
     rostopic pub -1 /z1_gazebo/rail_controller/command std_msgs/Float64 "data: 0.3"
     rostopic echo -n1 /z1_gazebo/joint_states    # rail_joint position
+    rosrun z1_ext_gazebo rail_step_test.py        # response check (moves the rail)
 
 How it was built: the parts in `cad/whole12/` are in their own frames.
 `cad/whole12_placements.json` says where each copy sits in the assembly, and it
 rebuilds `00_full_assembly.stl` triangle for triangle (`cad/tools/verify_placements.py`).
-`z1_ext_gazebo/urdf/rail.xacro` is generated from it by `cad/tools/gen_rail_xacro.py`.
+`z1_ext_gazebo/urdf/rail.xacro` is generated from it plus `cad/mass_properties/` by
+`cad/tools/gen_rail_xacro.py` (numpy only).
 `urdf/z1_on_rail.xacro` is Unitree's `robot.xacro` with only the base joint changed.
 
 Notes:
-- `15_brake_block.stl` isn't used in `00_full_assembly.stl`, so it isn't in the model.
-- Visual only (no collision): the runners (they would drag on the rails), the pinion,
-  and the carriage-side drag-chain block. In the CAD, at every rail position, the
-  chain block cuts into rail #1 (~1140 mm³), and the lower pinion disc and one pin
-  cut into rail strip #0 (~734 mm³). Fix these in CAD if they're real.
-- The pinion is rigid on the carriage (it doesn't spin), and there is no motor model.
-- Masses use assumed materials (aluminium, steel plate/rack/pinion, MDF board), so
-  `rail_controller` gains (p 2000, d 250) and the 200 N effort limit are starting values.
+- `15_brake_block.stl` isn't used in either assembly, so it isn't in the model.
+- No STLs yet for rack B, gear B, the motor or the switches, so they're boxes and cylinders.
+  The old pin-wheel pinion and rack aren't drawn.
+- No collision for the runners (they would drag on the rails), gear/rack, motor, switches,
+  and the carriage-side chain block. That block cuts into rail #1 in the CAD (~1140 mm³).
+- The gear doesn't spin. The stepper is a stiff PID (p 60000, d 900) capped at 75 N, with no
+  missed steps and no torque–speed curve.
+- Motor (seller spec): 1.8 N·m, 1.05 kg, 76 mm, 480 g·cm², 3 A, 3.5 mH; set in `MOTOR` in
+  `gen_rail_xacro.py` and in `effort`/`velocity` in `z1_on_rail.xacro`.
+- **Still guesses:**
+  - TB6600 supply voltage (24 V assumed; it sets the 0.5 m/s cap)
+  - friction: 25 N + 20 N·s/m (measure on the built axis)
+  - the steel plate standing in for the Unitree plate
 
 ## Troubleshooting
 
