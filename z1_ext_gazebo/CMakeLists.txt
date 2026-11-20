@@ -16,7 +16,8 @@ include_directories(SYSTEM ${catkin_INCLUDE_DIRS} ${GAZEBO_INCLUDE_DIRS}
 link_directories(${GAZEBO_LIBRARY_DIRS})
 
 qt5_wrap_cpp(z1_teach_panel_MOC src/z1_teach_panel.hh)
-add_library(z1_teach_panel SHARED src/z1_teach_panel.cc ${z1_teach_panel_MOC})
+add_library(z1_teach_panel SHARED src/z1_teach_panel.cc src/z1_sim_ctrl_console.cc
+            ${z1_teach_panel_MOC})
 add_dependencies(z1_teach_panel ${catkin_EXPORTED_TARGETS})
 target_link_libraries(z1_teach_panel ${catkin_LIBRARIES} ${GAZEBO_LIBRARIES}
-                      ${PROTOBUF_LIBRARIES} Qt5::Core Qt5::Widgets)
+                      ${PROTOBUF_LIBRARIES} Qt5::Core Qt5::Widgets util)

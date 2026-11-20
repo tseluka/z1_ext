@@ -12,6 +12,10 @@
 //
 // q and qd low-passed at 3 Hz like LowlevelState::getQFiltered()/getQdFiltered() on the real
 // arm; gripper columns raw. The rail isn't recorded.
+//
+// It also runs `sim_ctrl k` itself in a console docked at the bottom of the window
+// (z1_sim_ctrl_console.cc), so the sim needs no second terminal. Z1_SIM_CTRL_ENABLE=0 turns that
+// off (launch arg sim_ctrl:=false), e.g. when z1_gamepad.py starts its own sim_ctrl.
 #include "z1_teach_panel.hh"
 
 #include <sys/stat.h>
@@ -118,6 +122,8 @@ TeachPanel::TeachPanel()
 
 TeachPanel::~TeachPanel()
 {
+  if (dock_)
+    delete dock_.data();      // stops sim_ctrl
   if (toolbar_)
     delete toolbar_.data();   // owns panel_
   else if (panel_ && !panel_->parent())
@@ -163,6 +169,19 @@ void TeachPanel::Dock()
   toolbar_->addWidget(panel_);
   win->addToolBar(Qt::TopToolBarArea, toolbar_);
   toolbar_->show();
+
+  const char *enable = std::getenv("Z1_SIM_CTRL_ENABLE");
+  if (enable && (std::string(enable) == "0" || std::string(enable) == "false"))
+    return;
+  const char *exe = std::getenv("Z1_SIM_CTRL");
+  dock_ = new QDockWidget("sim_ctrl", win);
+  dock_->setObjectName("z1_sim_ctrl_dock");
+  dock_->setFeatures(QDockWidget::NoDockWidgetFeatures);
+  dock_->setTitleBarWidget(new QWidget);   // the console has its own header
+  console_ = new SimCtrlConsole((exe && *exe) ? exe : "/z1_ext/z1_controller/build_sim/sim_ctrl");
+  dock_->setWidget(console_);
+  win->addDockWidget(Qt::BottomDockWidgetArea, dock_);
+  win->resizeDocks({dock_}, {220}, Qt::Vertical);
 }
 
 void TeachPanel::OnJoint(const unitree_legged_msgs::MotorState::ConstPtr &msg, int i)
@@ -281,6 +300,8 @@ void TeachPanel::Refresh()
                    "(one roslaunch only)</span>").arg(names);
   }
   status_->setText(text);
+  if (live && console_)
+    console_->SimLive();   // starts sim_ctrl the first time the sim is up
   start_->setEnabled(!busy_ && !recording && live);
   stop_->setEnabled(!busy_ && recording);
 }
@@ -296,6 +317,8 @@ void TeachPanel::OnStart()
   }
   QApplication::beep();
   Refresh();
+  if (console_)
+    console_->FocusTerm();   // back to jogging without another click
 }
 
 void TeachPanel::OnStop()
@@ -314,6 +337,8 @@ void TeachPanel::OnStop()
   SaveDialog(std::move(rows));
   busy_ = false;
   Refresh();
+  if (console_)
+    console_->FocusTerm();
 }
 
 void TeachPanel::SaveDialog(std::vector<Row> rows)

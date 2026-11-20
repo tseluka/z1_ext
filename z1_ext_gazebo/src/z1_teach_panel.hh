@@ -15,12 +15,15 @@
 #include <QInputDialog>
 #include <QMainWindow>
 #include <QPointer>
+#include <QDockWidget>
 #include <QToolBar>
 #include <ros/callback_queue.h>
 #include <ros/ros.h>
 #include <rosgraph_msgs/Clock.h>
 #include <unitree_legged_msgs/MotorState.h>
 #endif
+
+#include "z1_sim_ctrl_console.hh"
 
 namespace z1_ext
 {
@@ -73,6 +76,8 @@ private:
 
   QPointer<QFrame> panel_;
   QPointer<QToolBar> toolbar_;
+  QPointer<QDockWidget> dock_;            // sim_ctrl console (unless Z1_SIM_CTRL_ENABLE=0)
+  SimCtrlConsole *console_ = nullptr;     // owned by dock_
   int dock_tries_ = 0;
   QLabel *status_ = nullptr;
   QPushButton *start_ = nullptr;
