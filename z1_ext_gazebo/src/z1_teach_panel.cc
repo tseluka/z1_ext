@@ -1,0 +1,372 @@
+// Teach panel for the Gazebo Z1 (gzclient GUI plugin, loaded by launch/include/z1_gui.launch).
+//
+// Same recorder as z1_controller/sim/z1_teach_sim.py, with buttons instead of keys: it only
+// listens to the joint states, never commands the arm. On Stop it asks for a name and writes
+//
+//     <Z1_TEACH_DIR>/Traj_<name>.csv      (default z1_controller/config)
+//
+// which is the file the real teach mode (key 7) writes and teach-repeat (key 8) reads. One row
+// per 4 ms control tick on sim time (/clock):
+//
+//     <i>, q1..q6, gripperQ, qd1..qd6, gripperQd,
+//
+// q and qd low-passed at 3 Hz like LowlevelState::getQFiltered()/getQdFiltered() on the real
+// arm; gripper columns raw. The rail isn't recorded.
+#include "z1_teach_panel.hh"
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cerrno>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace z1_ext
+{
+namespace
+{
+constexpr double DT = 1.0 / 250.0;     // controller tick (ctrlComp->dt)
+constexpr double FILTER_FC = 3.0;      // Hz, LowlevelState's LPFilter cutoff
+constexpr size_t MIN_ROWS = 50;        // 0.2 s; shorter takes are dropped
+const char *const JOINT_NAMES[7] = {"Joint01", "Joint02", "Joint03", "Joint04",
+                                    "Joint05", "Joint06", "gripper"};
+const char *const TOPICS[7] = {
+    "/z1_gazebo/Joint01_controller/state", "/z1_gazebo/Joint02_controller/state",
+    "/z1_gazebo/Joint03_controller/state", "/z1_gazebo/Joint04_controller/state",
+    "/z1_gazebo/Joint05_controller/state", "/z1_gazebo/Joint06_controller/state",
+    "/z1_gazebo/gripper_controller/state"};
+
+double Now()
+{
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+TeachPanel::TeachPanel()
+{
+  seen_t_.fill(-1e9);
+  started_ = Now();
+
+  const char *dir = std::getenv("Z1_TEACH_DIR");
+  config_dir_ = (dir && *dir) ? dir : "/z1_ext/z1_controller/config";
+
+  // --- UI: a small overlay in the top-left corner of the 3D view ---
+  setStyleSheet(
+      "QFrame#z1panel { background-color: #1e1e1e; border-radius: 6px; }"
+      "QLabel { color: white; background: transparent; }"
+      "QPushButton { padding: 4px 10px; color: white; background: #455a64; border: none;"
+      "              border-radius: 3px; }"
+      "QPushButton:disabled { color: #777; background: #3a3a3a; }"
+      "QPushButton#z1start:enabled { background: #c62828; font-weight: bold; }"
+      "QPushButton#z1stop:enabled { background: #2e7d32; font-weight: bold; }");
+  auto *frame = new QFrame(this);
+  frame->setObjectName("z1panel");
+  auto *title = new QLabel("<b>Z1 teach</b>");
+  status_ = new QLabel("waiting for Gazebo...");
+  status_->setMinimumWidth(300);
+  start_ = new QPushButton("Start recording");
+  stop_ = new QPushButton("Stop recording");
+  start_->setObjectName("z1start");
+  stop_->setObjectName("z1stop");
+  start_->setEnabled(false);
+  stop_->setEnabled(false);
+  connect(start_, SIGNAL(clicked()), this, SLOT(OnStart()));
+  connect(stop_, SIGNAL(clicked()), this, SLOT(OnStop()));
+
+  auto *buttons = new QHBoxLayout;
+  buttons->addWidget(start_);
+  buttons->addWidget(stop_);
+  auto *inner = new QVBoxLayout;
+  inner->addWidget(title);
+  inner->addWidget(status_);
+  inner->addLayout(buttons);
+  frame->setLayout(inner);
+  auto *outer = new QHBoxLayout;
+  outer->setContentsMargins(0, 0, 0, 0);
+  outer->addWidget(frame);
+  setLayout(outer);
+  move(10, 10);
+  resize(340, 100);
+
+  // --- ROS ---
+  if (!ros::isInitialized())
+  {
+    int argc = 0;
+    ros::init(argc, nullptr, "gazebo_gui_teach",
+              ros::init_options::NoSigintHandler | ros::init_options::AnonymousName);
+  }
+  nh_.reset(new ros::NodeHandle);
+  nh_->setCallbackQueue(&queue_);
+  for (int i = 0; i < 7; ++i)
+    subs_.push_back(nh_->subscribe<unitree_legged_msgs::MotorState>(
+        TOPICS[i], 1, boost::bind(&TeachPanel::OnJoint, this, _1, i)));
+  subs_.push_back(nh_->subscribe("/clock", 10, &TeachPanel::OnClock, this));
+  spinner_.reset(new ros::AsyncSpinner(1, &queue_));
+  spinner_->start();
+
+  auto *timer = new QTimer(this);
+  connect(timer, SIGNAL(timeout()), this, SLOT(Refresh()));
+  timer->start(100);
+}
+
+TeachPanel::~TeachPanel()
+{
+  if (spinner_)
+    spinner_->stop();
+  for (auto &s : subs_)
+    s.shutdown();
+}
+
+void TeachPanel::OnJoint(const unitree_legged_msgs::MotorState::ConstPtr &msg, int i)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  q_[i] = msg->q;
+  dq_[i] = msg->dq;
+  seen_t_[i] = Now();
+}
+
+void TeachPanel::OnClock(const rosgraph_msgs::Clock::ConstPtr &msg)
+{
+  const double now = msg->clock.toSec();
+  std::lock_guard<std::mutex> lock(mutex_);
+  last_clock_ = Now();
+  if (!MissingLocked().empty())
+    return;
+  if (!have_tick_ || now < next_tick_ - 1.0)   // first tick / sim reset
+  {
+    next_tick_ = now;
+    have_tick_ = true;
+  }
+  while (next_tick_ <= now)
+  {
+    TickLocked();
+    next_tick_ += DT;
+  }
+  last_tick_ = Now();
+}
+
+// Arm joints with no state message in the last 0.5 s (the gripper is optional).
+std::vector<std::string> TeachPanel::MissingLocked() const
+{
+  std::vector<std::string> out;
+  const double now = Now();
+  for (int i = 0; i < 6; ++i)
+    if (now - seen_t_[i] > 0.5)
+      out.push_back(JOINT_NAMES[i]);
+  return out;
+}
+
+void TeachPanel::TickLocked()
+{
+  static const double w = 1.0 / (1.0 + 1.0 / (2.0 * M_PI * DT * FILTER_FC));
+  for (int j = 0; j < 6; ++j)
+  {
+    if (!have_filter_)
+    {
+      qf_[j] = q_[j];
+      dqf_[j] = dq_[j];
+    }
+    else
+    {
+      qf_[j] = w * q_[j] + (1 - w) * qf_[j];
+      dqf_[j] = w * dq_[j] + (1 - w) * dqf_[j];
+    }
+  }
+  have_filter_ = true;
+  if (recording_)
+  {
+    Row r;
+    for (int j = 0; j < 6; ++j)
+    {
+      r[j] = qf_[j];
+      r[7 + j] = dqf_[j];
+    }
+    r[6] = q_[6];
+    r[13] = dq_[6];
+    rows_.push_back(r);
+  }
+}
+
+void TeachPanel::Refresh()
+{
+  bool live, recording;
+  size_t n;
+  std::array<double, 6> qf;
+  std::vector<std::string> missing;
+  bool clock_ok;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const double now = Now();
+    live = now - last_tick_ < 1.0;
+    clock_ok = now - last_clock_ < 1.0;
+    if (!live && clock_ok)
+      missing = MissingLocked();
+    recording = recording_;
+    n = rows_.size();
+    qf = qf_;
+  }
+
+  QString text;
+  if (recording)
+  {
+    QString qs;
+    for (double v : qf)
+      qs += QString().sprintf("%+.2f ", v);
+    text = QString("<span style='background:#c62828; padding:2px'>&nbsp;● REC&nbsp;</span>"
+                   "&nbsp; %1 s &nbsp; %2 rows<br><span style='color:#aaa'>q: %3</span>")
+               .arg(n * DT, 0, 'f', 2)
+               .arg(n)
+               .arg(qs.trimmed());
+  }
+  else if (live)
+    text = "<span style='color:#aaa'>IDLE - press Start recording</span>";
+  else if (Now() - started_ < 3.0)
+    text = "<span style='color:#aaa'>waiting for Gazebo...</span>";
+  else if (!clock_ok)
+    text = "<span style='color:#fdd835'>No sim clock: press Play</span>";
+  else
+  {
+    QString names;
+    for (auto &m : missing)
+      names += (names.isEmpty() ? "" : ",") + QString::fromStdString(m);
+    text = QString("<span style='color:#fdd835'>No state from %1:<br>restart the sim "
+                   "(one roslaunch only)</span>").arg(names);
+  }
+  status_->setText(text);
+  start_->setEnabled(!busy_ && !recording && live);
+  stop_->setEnabled(!busy_ && recording);
+}
+
+void TeachPanel::OnStart()
+{
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (recording_ || Now() - last_tick_ >= 1.0)
+      return;
+    rows_.clear();
+    recording_ = true;
+  }
+  QApplication::beep();
+  Refresh();
+}
+
+void TeachPanel::OnStop()
+{
+  std::vector<Row> rows;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!recording_)
+      return;
+    recording_ = false;
+    rows.swap(rows_);
+  }
+  QApplication::beep();
+  busy_ = true;
+  Refresh();
+  SaveDialog(std::move(rows));
+  busy_ = false;
+  Refresh();
+}
+
+void TeachPanel::SaveDialog(std::vector<Row> rows)
+{
+  const double secs = rows.size() * DT;
+  if (rows.size() < MIN_ROWS)
+  {
+    QMessageBox::information(this, "Z1 teach",
+                             QString("Take too short (%1 s), discarded.").arg(secs, 0, 'f', 2));
+    return;
+  }
+
+  const QRegExp name_re("^[A-Za-z0-9_-]+$");   // Unitree reads the name with `cin >>`
+  QString name;
+  std::string path;
+  while (true)
+  {
+    bool ok = false;
+    name = QInputDialog::getText(
+               this, "Save take",
+               QString("Recorded %1 rows (%2 s).\n\nName of this record:")
+                   .arg(rows.size())
+                   .arg(secs, 0, 'f', 2),
+               QLineEdit::Normal, name, &ok)
+               .trimmed();
+    if (!ok || name.isEmpty())
+    {
+      if (QMessageBox::question(this, "Z1 teach", "Discard this take?",
+                                QMessageBox::Yes | QMessageBox::No,
+                                QMessageBox::No) == QMessageBox::Yes)
+        return;
+      continue;
+    }
+    if (!name_re.exactMatch(name))
+    {
+      QMessageBox::warning(this, "Z1 teach", "Use letters, digits, _ and - only.");
+      continue;
+    }
+    path = config_dir_ + "/Traj_" + name.toStdString() + ".csv";
+    if (access(path.c_str(), F_OK) == 0 &&
+        QMessageBox::question(this, "Z1 teach",
+                              QString("Traj_%1.csv exists. Overwrite?").arg(name),
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes)
+      continue;
+    std::string err;
+    if (!WriteTraj(path, rows, &err))
+    {
+      QMessageBox::critical(this, "Z1 teach",
+                            QString("Could not write %1:\n%2")
+                                .arg(QString::fromStdString(path), QString::fromStdString(err)));
+      continue;
+    }
+    break;
+  }
+
+  QString msg = QString("Saved z1_controller/config/Traj_%1.csv\n\n"
+                        "Replay: in sim_ctrl / z1_ctrl press 2, then 8, then type %1")
+                    .arg(name);
+  if (name.size() > 10)
+    msg += "\n\n(SDK teachRepeat() only takes names up to 10 characters; keys 7/8 are fine.)";
+  QMessageBox::information(this, "Z1 teach", msg);
+}
+
+bool TeachPanel::WriteTraj(const std::string &path, const std::vector<Row> &rows,
+                           std::string *err) const
+{
+  const std::string tmp = path + ".tmp";
+  FILE *f = std::fopen(tmp.c_str(), "w");
+  if (!f)
+  {
+    *err = std::strerror(errno);
+    return false;
+  }
+  for (size_t i = 0; i < rows.size(); ++i)
+  {
+    std::fprintf(f, "%zu, ", i);
+    for (double v : rows[i])
+      std::fprintf(f, "%.6f, ", v);
+    std::fputc('\n', f);
+  }
+  const bool ok = std::fflush(f) == 0 && !std::ferror(f);
+  std::fclose(f);
+  if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0)
+  {
+    *err = std::strerror(errno);
+    std::remove(tmp.c_str());
+    return false;
+  }
+  // gzclient runs as root in the container; give the file to whoever owns config/ on the host.
+  struct stat st;
+  if (stat(config_dir_.c_str(), &st) == 0 && chown(path.c_str(), st.st_uid, st.st_gid) != 0)
+  {
+    // not fatal: the file is written, just root-owned
+  }
+  return true;
+}
+
+GZ_REGISTER_GUI_PLUGIN(TeachPanel)
+}  // namespace z1_ext
