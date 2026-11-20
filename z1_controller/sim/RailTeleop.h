@@ -8,10 +8,13 @@
 #include <sensor_msgs/JointState.h>
 
 // Keyboard jog for the 7th-axis rail (z1_ext_gazebo/launch/z1_rail.launch).
-// Integrates a -1/0/+1 key direction into a carriage target and publishes it to
-// /z1_gazebo/rail_controller/command (std_msgs/Float64, metres).
-// requestHome() (called when the arm enters calibration) ramps the carriage to
-// rail_calib_pos (default: the left end, rail_lower).
+// Turns a -1/0/+1 key direction into a trapezoidal motion profile (rail_speed, rail_accel),
+// like the step pulses a TB6600 would get, and publishes the profile position to
+// /z1_gazebo/rail_controller/command (std_msgs/Float64, metres), soft-limited to
+// rail_lower .. rail_upper.
+// requestHome() (called when the arm enters calibration) homes like the real axis: drive to
+// the - limit switch at rail_home_speed, stop when it trips (rail_switch_pos, read from
+// /z1_gazebo/joint_states), then back off rail_home_backoff.
 class RailTeleop{
 public:
     RailTeleop();
@@ -21,20 +24,30 @@ public:
     void requestHome(){_homeRequested = true;}
 private:
     enum class Mode{WAITING, ON, OFF};
+    enum class Home{IDLE, SEEK, BACKOFF};
     void _jointStateCallback(const sensor_msgs::JointState::ConstPtr& msg);
     void _publish();
+    // Advances _target/_vel by dt toward velocity vWant, never passing [lo, hi]
+    // (decelerates in time to stop at the bounds).
+    void _step(double vWant, double lo, double hi, double dt);
 
     ros::CallbackQueue _queue;   // own queue: IOROS's spinOnce() never runs our callback
     ros::NodeHandle _nh;
     ros::Subscriber _sub;
     ros::Publisher _pub;
     Mode _mode = Mode::WAITING;
-    double _target = 0.0;
-    double _speed;            // m/s
-    double _lower, _upper;    // m, same as rail_joint limits in z1_on_rail.xacro
-    double _calibPos;         // m, where calibration sends the carriage
+    Home _home = Home::IDLE;
+    double _target = 0.0;     // m, profile position (what is commanded)
+    double _vel = 0.0;        // m/s, profile velocity
+    double _measured = 0.0;   // m, rail_joint position from joint_states
+    double _speed;            // m/s, jog speed
+    double _accel;            // m/s^2
+    double _lower, _upper;    // m, soft limits (inside the +-0.52 hard stops)
+    double _homeSpeed;        // m/s, speed toward the switch
+    double _switchPos;        // m, rail_joint position where the - switch trips
+    double _backoff;          // m, distance moved off the switch after it trips
+    double _homeGoal = 0.0;
     bool _moving = false;     // a jog key was held on the previous update
-    bool _homing = false;     // automatic move to _calibPos in progress
     std::atomic<bool> _homeRequested{false};
     std::chrono::steady_clock::time_point _last;
 };
