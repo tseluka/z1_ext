@@ -273,7 +273,8 @@ starting `sim_ctrl`.
 **Teach in sim.** Gazebo has no hand-guiding, and Unitree's own key `7` records all-zero joints
 in sim (it saves `getQFiltered()`, and only the real arm's UDP interface runs that filter). Use
 `python3 z1_controller/sim/z1_teach_sim.py` **on the host** in its own terminal instead. It
-re-runs itself in `z1sim` and only listens to the joint states.
+re-runs itself in `z1sim` and only listens to the joint states. Run only one `roslaunch` at a time: Ctrl-C
+the old one first, or a joint goes silent and the recorder says which one.
 1. Press `s`. It beeps and shows a red `RECORDING` banner, then a live line with the time, the
    row count and the joint angles.
 2. Move the arm with `sim_ctrl` (`2` / `3` or the gamepad).

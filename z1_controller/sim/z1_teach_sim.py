@@ -45,6 +45,7 @@ CONFIG_DIR = os.path.normpath(os.path.join(HERE, "..", "config"))
 CONTAINER = "z1sim"
 CONTAINER_SCRIPT = "/z1_ext/z1_controller/sim/z1_teach_sim.py"
 ROS_ENV = "source /opt/ros/noetic/setup.bash && source ~/catkin_ws/devel/setup.bash"
+JOINT_NAMES = ["Joint0%d" % i for i in range(1, 7)] + ["gripper"]
 TOPICS = ["/z1_gazebo/Joint0%d_controller/state" % i for i in range(1, 7)] + \
          ["/z1_gazebo/gripper_controller/state"]
 
@@ -58,8 +59,24 @@ def say(msg=""):
     sys.stdout.flush()
 
 
+ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+
+
 def status(msg):
-    sys.stdout.write("\r\033[K" + msg)
+    """Redraw the one-line status in place. Cut to the terminal width so it never wraps."""
+    try:
+        width = os.get_terminal_size().columns - 1
+    except OSError:
+        width = 79
+    out, visible, pos = [], 0, 0
+    for m in ANSI_RE.finditer(msg):
+        text = msg[pos:m.start()][:max(0, width - visible)]
+        out.append(text)
+        visible += len(text)
+        out.append(m.group())
+        pos = m.end()
+    out.append(msg[pos:][:max(0, width - visible)])
+    sys.stdout.write("\r\033[K" + "".join(out) + RST)
     sys.stdout.flush()
 
 
@@ -78,7 +95,7 @@ class Recorder:
         self.lock = threading.Lock()
         self.q = [0.0] * 7
         self.dq = [0.0] * 7
-        self.seen = [False] * 7
+        self.seen_t = [-1e9] * 7       # wall time of each joint's last message
         self.w = 1.0 / (1.0 + 1.0 / (2.0 * math.pi * DT * FILTER_FC))
         self.qf = self.dqf = None
         self.next_tick = None
@@ -92,13 +109,14 @@ class Recorder:
 
     def _on_joint(self, msg, i):
         with self.lock:
-            self.q[i], self.dq[i], self.seen[i] = msg.q, msg.dq, True
+            self.q[i], self.dq[i] = msg.q, msg.dq
+            self.seen_t[i] = time.monotonic()
 
     def _on_clock(self, msg):
         now = msg.clock.to_sec()
         with self.lock:
             self.last_clock = time.monotonic()
-            if not all(self.seen[:6]):
+            if self._missing():
                 return
             if self.next_tick is None or now < self.next_tick - 1.0:   # first tick / sim reset
                 self.next_tick = now
@@ -106,6 +124,11 @@ class Recorder:
                 self._tick()
                 self.next_tick += DT
             self.last_tick = time.monotonic()
+
+    def _missing(self):
+        """Arm joints with no state message in the last 0.5 s (the gripper is optional)."""
+        now = time.monotonic()
+        return [JOINT_NAMES[i] for i in range(6) if now - self.seen_t[i] > 0.5]
 
     def _tick(self):
         q, dq = self.q[:6], self.dq[:6]
@@ -134,7 +157,7 @@ class Recorder:
             if now - self.last_tick < 1.0:
                 state = "live"
             elif now - self.last_clock < 1.0:
-                state = "no_joints"     # sim running, but no arm joint states
+                state = "no_joints:" + ",".join(self._missing())   # sim runs, joints silent
             else:
                 state = "no_clock"      # Gazebo not running or paused
             return state, len(self.rows), list(self.qf or [0.0] * 6)
@@ -217,11 +240,10 @@ def run():
                 if time.monotonic() - waited < 3.0:
                     status(DIM + "waiting for Gazebo..." + RST)
                 elif state == "no_clock":
-                    status(YELLOW + "No sim clock: is Gazebo running and unpaused (press Play)?"
-                           + RST)
+                    status(YELLOW + "No sim clock: start Gazebo / press Play" + RST)
                 else:
-                    status(YELLOW + "Gazebo runs but the arm controllers publish nothing. A second "
-                           "roslaunch unloads them; restart the sim." + RST)
+                    status(YELLOW + "No state from %s: restart the sim (one roslaunch only)"
+                           % state.split(":", 1)[1] + RST)
                 idle_shown = False
             elif not idle_shown:
                 status(DIM + "IDLE  -  press s to record, q to quit" + RST)
