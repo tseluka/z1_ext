@@ -5,3 +5,4 @@ build_sim/
 !z1_sdk/lib/unitree_arm_interface.cpython-38-x86_64-linux-gnu.so
 __pycache__/
 *.FCBak
+teach/logs/
