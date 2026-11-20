@@ -1,7 +1,14 @@
 # Loaded on top of z1_description/config/robot_control.yaml.
-# Command: /z1_gazebo/rail_controller/command (std_msgs/Float64, metres, clamped to +-0.52)
+# Command: /z1_gazebo/rail_controller/command (std_msgs/Float64, metres; RailTeleop sends a
+# trapezoidal profile, soft-limited to +-0.50).
+# Stands in for an open-loop stepper (TB6600): very stiff position hold, force capped by the
+# rail_joint effort limit (75 N) in z1_on_rail.xacro. A full step (1.8 deg) is 0.75 mm of
+# travel, and a stepper reaches holding torque about one full step off target, so a real
+# stiffness is ~75 N / 0.75 mm = 100 kN/m; 60 kN/m is close and stable at the 0.2 ms step
+# (tested: ~5 mm lag on a 0.2 m/s profile, 0.4 mm friction offset at rest).
+# d ~ 0.7 critical for ~8 kg moving (carriage + arm).
 z1_gazebo:
     rail_controller:
         type: effort_controllers/JointPositionController
         joint: rail_joint
-        pid: {p: 2000.0, i: 0.0, d: 250.0}
+        pid: {p: 60000.0, i: 0.0, d: 900.0}

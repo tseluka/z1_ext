@@ -1,0 +1,16 @@
+<!-- Moving carriage of the Z1 7th axis. Link frame = assembly frame at q = 0.
+     Joint: prismatic along +X, limits -0.5 .. 0.5 m. Add the Z1 base on top (top of carriage plate z = 0.062 m;
+     the Unitree fixed plate is NOT included here). -->
+<link name="axis_carriage">
+  <inertial>
+    <origin xyz="0.00000 -0.08987 0.09571" rpy="0 0 0"/>
+    <mass value="3.2902"/>
+    <inertia ixx="3.759176e-02" iyy="1.812738e-02" izz="3.812572e-02" ixy="-6.812029e-19" ixz="1.173688e-18" iyz="9.388761e-03"/>
+  </inertial>
+</link>
+<joint name="axis_joint" type="prismatic">
+  <parent link="world"/><child link="axis_carriage"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/><axis xyz="1 0 0"/>
+  <limit lower="-0.5" upper="0.5" effort="300" velocity="0.5"/>
+  <dynamics damping="20" friction="25"/>
+</joint>

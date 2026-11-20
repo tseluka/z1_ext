@@ -7,6 +7,8 @@
     <arg name="headless" default="false"/>
     <arg name="debug" default="false"/>
     <arg name="UnitreeGripperYN" default="true"/>
+    <!-- Stress test: scale all link masses/inertias (e.g. mass_scale:=50). 1.0 = real values. -->
+    <arg name="mass_scale" default="1.0"/>
 
     <include file="$(find gazebo_ros)/launch/empty_world.launch">
         <arg name="world_name" value="$(find z1_ext_gazebo)/worlds/z1_rail.world"/>
@@ -19,7 +21,7 @@
 
     <param name="robot_description"
            command="$(find xacro)/xacro --inorder '$(find z1_ext_gazebo)/urdf/z1_on_rail.xacro'
-           UnitreeGripper:=$(arg UnitreeGripperYN)"/>
+           UnitreeGripper:=$(arg UnitreeGripperYN) mass_scale:=$(arg mass_scale)"/>
 
     <!-- model name must stay z1_gazebo: sim_ctrl talks to /z1_gazebo/... topics.
          The rail's world joint already lifts everything 30 mm, so spawn at the origin. -->

@@ -1,0 +1,14 @@
+file,part,material,qty,mass_kg,com_x_m,com_y_m,com_z_m,Ixx,Iyy,Izz,Ixy,Ixz,Iyz,frame
+02_rail_strip.stl,Rail strip,Beech hardwood (720 kg/m3),2,0.844818,0.7,0.035,0.006,0.000355119,0.138003,0.138338,4.71845e-16,5.81132e-17,4.49944e-18,part frame: STL file origin
+03_rail.stl,Rail (dovetail),Beech hardwood (720 kg/m3),2,0.436622,0.65,0.015,0.00946305,3.69541e-05,0.0614752,0.0614888,1.09288e-16,-3.7281e-13,9.728e-17,part frame: STL file origin
+04_runner.stl,Runner,Beech hardwood (720 kg/m3),4,0.0702662,0.055,0.022,0.0182441,1.95987e-05,7.57102e-05,8.55921e-05,-6.77626e-20,-2.71051e-20,-8.89742e-14,part frame: STL file origin
+05_carriage_plate.stl,Carriage plate,Birch plywood (680 kg/m3),1,0.980583,0.15,0.188786,0.009,0.00650123,0.00694395,0.0133922,-3.5506e-13,-6.50521e-18,-2.27682e-17,part frame: STL file origin
+06_steel_plate.stl,"Steel plate (optional, replaced by the Unitree fixed plate)",Steel S235 (7850 kg/m3),1,1.05942,0.075,0.075,0.003,0.00199021,0.00199021,0.00397406,6.93889e-18,-7.04731e-19,-3.52366e-19,part frame: STL file origin
+08_rack_spacer.stl,Rack spacer,Beech hardwood (720 kg/m3),1,0.288462,0.67,0.015,0.005,2.41103e-05,0.0431557,0.043175,1.47451e-17,3.13334e-17,3.72694e-20,part frame: STL file origin
+11_trough_floor.stl,Cable trough floor,Birch plywood (680 kg/m3),1,0.21216,0.65,0.02,0.003,2.89245e-05,0.0298798,0.0299075,-6.63532e-17,3.68629e-18,7.11508e-20,part frame: STL file origin
+12_trough_side.stl,Cable trough side,Birch plywood (680 kg/m3),2,0.07956,0.65,0.003,0.0075,1.73043e-06,0.0112062,0.0112049,-1.65341e-18,-9.97466e-18,-4.10811e-20,part frame: STL file origin
+13_chain_block.stl,Drag chain block,Beech hardwood (720 kg/m3),2,0.0125072,0.015,0.015,0.01,1.38834e-06,1.35936e-06,1.91389e-06,-9.74088e-21,-5.0822e-21,-4.23516e-21,part frame: STL file origin
+14_hard_stop.stl,Hard stop,Beech hardwood (720 kg/m3),4,0.0510014,0.02,0.03,0.015,1.91871e-05,1.07358e-05,2.22727e-05,1.35525e-20,3.38813e-21,6.77626e-21,part frame: STL file origin
+15_brake_block.stl,Brake block,Beech hardwood (720 kg/m3),1,0.0511314,0.03,0.02,0.015,1.0745e-05,1.9385e-05,2.24603e-05,2.71051e-20,2.71051e-20,1.69407e-20,part frame: STL file origin
+16_gear_B_spur_m3_16t.stl,"Gear B, m3 16T, with hub","PETG, 100 % infill (1270 kg/m3)",1,0.063952,0.027,0.0270046,0.0183954,1.91115e-05,1.91105e-05,1.48147e-05,2.09929e-17,-2.15527e-13,-1.66136e-09,part frame: STL file origin
+17_rack_B_involute_m3.stl,"Rack B, m3",Birch plywood (680 kg/m3),1,0.678854,0.67,0.0208494,0.009,0.00011841,0.101437,0.101518,3.81477e-11,-1.82146e-17,6.50521e-19,part frame: STL file origin
