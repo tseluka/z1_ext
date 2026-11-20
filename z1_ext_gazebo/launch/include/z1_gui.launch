@@ -1,5 +1,6 @@
 <launch>
-    <!-- gzclient with the Z1 teach panel (Start / Stop recording, src/z1_teach_panel.cc).
+    <!-- gzclient with the Z1 teach panel (Start / Stop recording, src/z1_teach_panel.cc) and the
+         sim_ctrl console (src/z1_sim_ctrl_console.cc).
          Every z1_*.launch starts its GUI through this file, with gui:=false on empty_world.launch.
          Nothing else loads the panel (~/.gazebo/gui.ini is untouched), so plain Gazebo and
          unitree_gazebo's launch files stay stock. -->
@@ -7,6 +8,10 @@
     <arg name="verbose" default="false"/>
     <!-- where Traj_<name>.csv goes: z1_controller/config next to this package -->
     <arg name="teach_dir" default="$(find z1_ext_gazebo)/../z1_controller/config"/>
+    <!-- run `sim_ctrl k` in a console docked in the Gazebo window (false: start it yourself,
+         e.g. with z1_gamepad.py) -->
+    <arg name="sim_ctrl" default="true"/>
+    <arg name="sim_ctrl_exe" default="$(find z1_ext_gazebo)/../z1_controller/build_sim/sim_ctrl"/>
 
     <arg unless="$(arg verbose)" name="verbose_arg" value=""/>
     <arg     if="$(arg verbose)" name="verbose_arg" value="--verbose"/>
@@ -14,5 +19,7 @@
     <node if="$(arg gui)" name="gazebo_gui" pkg="gazebo_ros" type="gzclient" respawn="false"
           output="screen" args="$(arg verbose_arg) --gui-client-plugin libz1_teach_panel.so">
         <env name="Z1_TEACH_DIR" value="$(arg teach_dir)"/>
+        <env name="Z1_SIM_CTRL_ENABLE" value="$(arg sim_ctrl)"/>
+        <env name="Z1_SIM_CTRL" value="$(arg sim_ctrl_exe)"/>
     </node>
 </launch>
