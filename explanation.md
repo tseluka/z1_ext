@@ -234,11 +234,19 @@ cd /z1_ext/z1_controller && mkdir -p build_sim && cd build_sim && cmake .. && ma
 ```bash
 # host
 xhost +SI:localuser:root && docker start -ai z1sim
-# terminal 1 (container): wait for "Started controllers: … rail_controller", press Play
+# container: wait for "Started controllers: … rail_controller", press Play
 roslaunch z1_ext_gazebo z1_rail.launch
-# terminal 2 (host: docker exec -it z1sim bash): wait for "[rail] keyboard jog on"
-cd /z1_ext/z1_controller/build_sim && ./sim_ctrl k
 ```
+Once the sim is playing, the Gazebo window starts `sim_ctrl k` itself in the *sim_ctrl* console at
+the bottom (wait for `[rail] keyboard jog on`). Click the console (green border) and use the keys
+below. Holding a key repeats it every 25 ms, and taps stay single characters, so you can type a
+teach-repeat name after `8`. Moving the mouse over the 3D view doesn't take the keyboard away;
+clicking somewhere else does, and the arm stops. **Restart controller** restarts it. It stops
+with Gazebo. If another `sim_ctrl` is already running on the same ROS master (an old terminal),
+the console says so and doesn't start a second one.
+
+To run `sim_ctrl` yourself in a terminal instead, launch with `sim_ctrl:=false`, then in a second
+terminal (`docker exec -it z1sim bash`): `cd /z1_ext/z1_controller/build_sim && ./sim_ctrl k`.
 
 **Keys in `sim_ctrl k`**
 
@@ -251,7 +259,7 @@ cd /z1_ext/z1_controller/build_sim && ./sim_ctrl k
 | `=` | Calibration; also homes the carriage to the − limit switch (ends at −0.498 m) |
 | `x` / `z` (hold) | Move the carriage +x / −x (0.2 m/s, 0.5 m/s² ramps), limited to ±0.50 m |
 
-**Gamepad (sim only for now).** Instead of terminal 2, run
+**Gamepad (sim only for now).** Launch with `sim_ctrl:=false`, then run
 `python3 z1_controller/sim/z1_gamepad.py` **on the host**. It starts `sim_ctrl k` in `z1sim`
 inside its own pseudo-terminal. Your keyboard works there as usual, and the pad's keys
 (`/dev/input/js0`) are written straight into it, so window focus doesn't matter. Press `` ` ``,
@@ -277,14 +285,16 @@ states. Run only one `roslaunch` at a time: Ctrl-C the old one first, or a joint
 panel says which one.
 1. Click **Start recording** (red, enabled once the sim is playing). The panel shows `● REC`, the
    time, the row count and the joint angles.
-2. Move the arm with `sim_ctrl` (`2` / `3` or the gamepad).
+2. Move the arm with the *sim_ctrl* console (`2` / `3`) or the gamepad. The console gets the
+   keyboard back after Start and Stop, so you can keep jogging without clicking it again.
 3. Click **Stop recording**. A dialog asks for the name of the record. Cancel or an empty name
    offers to discard the take.
 4. It saves `z1_controller/config/Traj_<name>.csv`, which is the file the real teach mode writes.
    Replay it with `2` → `8` → `<name>`, on the real `z1_ctrl` or in `sim_ctrl`.
 
-The panel is a gzclient GUI plugin (`z1_ext_gazebo/src/z1_teach_panel.cc`, built by `catkin_make` in
-the container). Only `z1_*.launch` files load it: they start gzclient through
+The panel is a gzclient GUI plugin (`z1_ext_gazebo/src/z1_teach_panel.cc`, plus the console in
+`z1_sim_ctrl_console.cc`, built by `catkin_make` in the container). The console runs `sim_ctrl k`
+in a pseudo-terminal, as `z1_gamepad.py` does. Only `z1_*.launch` files load it: they start gzclient through
 `launch/include/z1_gui.launch`, which passes `--gui-client-plugin libz1_teach_panel.so`. Plain
 Gazebo and `unitree_gazebo`'s launch files stay stock. Gazebo puts GUI plugins inside its OpenGL
 view, which glitches on resize, so the plugin moves its widgets into a toolbar on the main window. A new `z1_*.launch` should include that file
