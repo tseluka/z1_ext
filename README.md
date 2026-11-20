@@ -77,20 +77,6 @@ cd z1_sdk/examples_py && python3 example_highcmd.py    # or Python
 
 The controller tries to get real-time scheduling (SCHED_FIFO). That only works as root, so run it with `sudo` if motion jitters.
 
-## Teach in sim → replay on real
-
-Jog the arm to waypoints in Gazebo, save them as a JSON program, check it, then replay the same
-file on the sim and the real arm. Full details are in `explanation.md` §9. All commands run in the
-`z1sim` container, because the host's Python 3.14 SDK module crashes inside Unitree's `libZ1_SDK`
-(Eigen 5 vs 3). The container shares the host network, so it reaches `z1_ctrl` too.
-
-```
-python3 /z1_ext/teach/teach_record.py pick_demo        # while sim_ctrl k runs: j/l save, w write
-python3 /z1_ext/teach/teach_check.py  pick_demo        # limits, table height, L-line reachability
-python3 /z1_ext/teach/teach_replay.py pick_demo --target sim                       # ./sim_ctrl (SDK mode)
-python3 /z1_ext/teach/teach_replay.py pick_demo --target real --step --speed-scale 0.2   # sudo ./z1_ctrl
-```
-
 ## Safety
 
 - Examples move the arm immediately. Keep the e-stop within reach.
