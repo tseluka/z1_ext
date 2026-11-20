@@ -67,6 +67,11 @@ ping 192.168.123.110
 the USB pad as a second keyboard. The layout is in `explanation.md` (sim keys section). It hasn't
 been tested on hardware yet. Releasing every button stops motion within 80 ms.
 
+**Teach in sim:** `python3 z1_controller/sim/z1_teach_sim.py` (host, next to `sim_ctrl`). Press `s`
+to start and stop recording while you jog the sim arm, then name the take. It's saved as
+`z1_controller/config/Traj_<name>.csv`, the real teach-mode file, so `2` → `8` → `<name>` replays
+it on the arm. Details are in `explanation.md` (sim keys section).
+
 **SDK mode:**
 
 ```

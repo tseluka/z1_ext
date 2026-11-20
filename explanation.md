@@ -270,6 +270,24 @@ starting `sim_ctrl`.
 | L1 / R1 | carriage −x / +x (`z`/`x`) | same |
 | Start | `3` Cartesian control | — |
 
+**Teach in sim.** Gazebo has no hand-guiding, and Unitree's own key `7` records all-zero joints
+in sim (it saves `getQFiltered()`, and only the real arm's UDP interface runs that filter). Use
+`python3 z1_controller/sim/z1_teach_sim.py` **on the host** in its own terminal instead. It
+re-runs itself in `z1sim` and only listens to the joint states.
+1. Press `s`. It beeps and shows a red `RECORDING` banner, then a live line with the time, the
+   row count and the joint angles.
+2. Move the arm with `sim_ctrl` (`2` / `3` or the gamepad).
+3. Press `s` again. It shows a green `STOPPED` banner and asks `Type in the name of this record:`.
+4. It saves `z1_controller/config/Traj_<name>.csv`, which is the file the real teach mode writes.
+   Replay it with `2` → `8` → `<name>`, on the real `z1_ctrl` or in `sim_ctrl`.
+
+The format is libZ1's: `i, q1..q6, gripperQ, qd1..qd6, gripperQd,` per 4 ms tick, with q/qd
+low-passed at 3 Hz like on the real arm. Names may use letters, digits, `_` and `-`. It asks
+before overwriting a file, drops takes under 0.2 s, and an empty name lets you discard the take.
+`q` or Ctrl-C quits; a take still recording is discarded. Ticks follow sim time, so on the real
+arm the replay runs at the speed you jogged. `sim_ctrl` paces on wall time, so a replay in sim
+runs faster by Gazebo's real-time factor. The rail isn't recorded.
+
 **Rail settings** (set before starting `sim_ctrl`): `rosparam set /z1_controller/rail_speed 0.2`,
 also `rail_accel`, `rail_lower`, `rail_upper`, `rail_home_speed`, `rail_switch_pos`,
 `rail_home_backoff` (m, m/s, m/s²).
