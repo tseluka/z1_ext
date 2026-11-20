@@ -1,0 +1,18 @@
+<launch>
+    <!-- gzclient with the Z1 teach panel (Start / Stop recording, src/z1_teach_panel.cc).
+         Every z1_*.launch starts its GUI through this file, with gui:=false on empty_world.launch.
+         Nothing else loads the panel (~/.gazebo/gui.ini is untouched), so plain Gazebo and
+         unitree_gazebo's launch files stay stock. -->
+    <arg name="gui" default="true"/>
+    <arg name="verbose" default="false"/>
+    <!-- where Traj_<name>.csv goes: z1_controller/config next to this package -->
+    <arg name="teach_dir" default="$(find z1_ext_gazebo)/../z1_controller/config"/>
+
+    <arg unless="$(arg verbose)" name="verbose_arg" value=""/>
+    <arg     if="$(arg verbose)" name="verbose_arg" value="--verbose"/>
+
+    <node if="$(arg gui)" name="gazebo_gui" pkg="gazebo_ros" type="gzclient" respawn="false"
+          output="screen" args="$(arg verbose_arg) --gui-client-plugin libz1_teach_panel.so">
+        <env name="Z1_TEACH_DIR" value="$(arg teach_dir)"/>
+    </node>
+</launch>
