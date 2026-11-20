@@ -54,20 +54,27 @@ TeachPanel::TeachPanel()
   const char *dir = std::getenv("Z1_TEACH_DIR");
   config_dir_ = (dir && *dir) ? dir : "/z1_ext/z1_controller/config";
 
-  // --- UI: a small overlay in the top-left corner of the 3D view ---
-  setStyleSheet(
-      "QFrame#z1panel { background-color: #1e1e1e; border-radius: 6px; }"
+  // --- UI ---
+  // Gazebo parents GUI plugins to its OpenGL view, which Ogre paints straight to the screen, so
+  // any widget on it glitches (black / stale) while the window resizes. The panel is therefore
+  // built as its own widget and docked as a toolbar on the main window (Dock()); this plugin
+  // widget stays 0x0 inside the GL view.
+  setFixedSize(0, 0);
+  panel_ = new QFrame;
+  panel_->setObjectName("z1panel");
+  panel_->setStyleSheet(
+      "QFrame#z1panel { background-color: #1e1e1e; }"
       "QLabel { color: white; background: transparent; }"
-      "QPushButton { padding: 4px 10px; color: white; background: #455a64; border: none;"
+      "QPushButton { padding: 3px 10px; color: white; background: #455a64; border: none;"
       "              border-radius: 3px; }"
       "QPushButton:disabled { color: #777; background: #3a3a3a; }"
       "QPushButton#z1start:enabled { background: #c62828; font-weight: bold; }"
       "QPushButton#z1stop:enabled { background: #2e7d32; font-weight: bold; }");
-  auto *frame = new QFrame(this);
-  frame->setObjectName("z1panel");
   auto *title = new QLabel("<b>Z1 teach</b>");
   status_ = new QLabel("waiting for Gazebo...");
-  status_->setMinimumWidth(300);
+  // buttons first; the status takes what's left and is clipped on narrow windows
+  status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  status_->setMinimumWidth(0);
   start_ = new QPushButton("Start recording");
   stop_ = new QPushButton("Stop recording");
   start_->setObjectName("z1start");
@@ -77,20 +84,16 @@ TeachPanel::TeachPanel()
   connect(start_, SIGNAL(clicked()), this, SLOT(OnStart()));
   connect(stop_, SIGNAL(clicked()), this, SLOT(OnStop()));
 
-  auto *buttons = new QHBoxLayout;
-  buttons->addWidget(start_);
-  buttons->addWidget(stop_);
-  auto *inner = new QVBoxLayout;
-  inner->addWidget(title);
-  inner->addWidget(status_);
-  inner->addLayout(buttons);
-  frame->setLayout(inner);
-  auto *outer = new QHBoxLayout;
-  outer->setContentsMargins(0, 0, 0, 0);
-  outer->addWidget(frame);
-  setLayout(outer);
-  move(10, 10);
-  resize(340, 100);
+  auto *row = new QHBoxLayout;
+  row->setContentsMargins(8, 3, 8, 3);
+  row->setSpacing(12);
+  row->addWidget(title);
+  row->addWidget(start_);
+  row->addWidget(stop_);
+  row->addWidget(status_, 1);
+  panel_->setLayout(row);
+  panel_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);   // fill the toolbar
+  QTimer::singleShot(0, this, SLOT(Dock()));
 
   // --- ROS ---
   if (!ros::isInitialized())
@@ -115,10 +118,51 @@ TeachPanel::TeachPanel()
 
 TeachPanel::~TeachPanel()
 {
+  if (toolbar_)
+    delete toolbar_.data();   // owns panel_
+  else if (panel_ && !panel_->parent())
+    delete panel_.data();
   if (spinner_)
     spinner_->stop();
   for (auto &s : subs_)
     s.shutdown();
+}
+
+// Put the panel in a toolbar on Gazebo's main window: plain Qt, never painted over by Ogre.
+void TeachPanel::Dock()
+{
+  QMainWindow *win = nullptr;
+  for (QWidget *w : QApplication::topLevelWidgets())
+    if ((win = qobject_cast<QMainWindow *>(w)))
+      break;
+  if (!win)
+  {
+    if (++dock_tries_ < 50)   // main window not up yet: retry for ~5 s
+    {
+      QTimer::singleShot(100, this, SLOT(Dock()));
+      return;
+    }
+    // Last resort: the old overlay in the 3D view (glitches on resize, but usable).
+    setMinimumSize(0, 0);
+    setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    panel_->setParent(this);
+    auto *l = new QHBoxLayout;
+    l->setContentsMargins(0, 0, 0, 0);
+    l->addWidget(panel_);
+    setLayout(l);
+    move(10, 10);
+    resize(panel_->sizeHint());
+    panel_->show();
+    return;
+  }
+  toolbar_ = new QToolBar("Z1 teach", win);
+  toolbar_->setObjectName("z1_teach_toolbar");
+  toolbar_->setMovable(false);
+  toolbar_->setFloatable(false);
+  toolbar_->setStyleSheet("QToolBar { background: #1e1e1e; border: none; padding: 0; }");
+  toolbar_->addWidget(panel_);
+  win->addToolBar(Qt::TopToolBarArea, toolbar_);
+  toolbar_->show();
 }
 
 void TeachPanel::OnJoint(const unitree_legged_msgs::MotorState::ConstPtr &msg, int i)
@@ -217,7 +261,7 @@ void TeachPanel::Refresh()
     for (double v : qf)
       qs += QString().sprintf("%+.2f ", v);
     text = QString("<span style='background:#c62828; padding:2px'>&nbsp;● REC&nbsp;</span>"
-                   "&nbsp; %1 s &nbsp; %2 rows<br><span style='color:#aaa'>q: %3</span>")
+                   "&nbsp; %1 s &nbsp; %2 rows &nbsp; <span style='color:#aaa'>q: %3</span>")
                .arg(n * DT, 0, 'f', 2)
                .arg(n)
                .arg(qs.trimmed());
@@ -233,7 +277,7 @@ void TeachPanel::Refresh()
     QString names;
     for (auto &m : missing)
       names += (names.isEmpty() ? "" : ",") + QString::fromStdString(m);
-    text = QString("<span style='color:#fdd835'>No state from %1:<br>restart the sim "
+    text = QString("<span style='color:#fdd835'>No state from %1: restart the sim "
                    "(one roslaunch only)</span>").arg(names);
   }
   status_->setText(text);
@@ -277,7 +321,7 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
   const double secs = rows.size() * DT;
   if (rows.size() < MIN_ROWS)
   {
-    QMessageBox::information(this, "Z1 teach",
+    QMessageBox::information(panel_, "Z1 teach",
                              QString("Take too short (%1 s), discarded.").arg(secs, 0, 'f', 2));
     return;
   }
@@ -289,7 +333,7 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
   {
     bool ok = false;
     name = QInputDialog::getText(
-               this, "Save take",
+               panel_, "Save take",
                QString("Recorded %1 rows (%2 s).\n\nName of this record:")
                    .arg(rows.size())
                    .arg(secs, 0, 'f', 2),
@@ -297,7 +341,7 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
                .trimmed();
     if (!ok || name.isEmpty())
     {
-      if (QMessageBox::question(this, "Z1 teach", "Discard this take?",
+      if (QMessageBox::question(panel_, "Z1 teach", "Discard this take?",
                                 QMessageBox::Yes | QMessageBox::No,
                                 QMessageBox::No) == QMessageBox::Yes)
         return;
@@ -305,12 +349,12 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
     }
     if (!name_re.exactMatch(name))
     {
-      QMessageBox::warning(this, "Z1 teach", "Use letters, digits, _ and - only.");
+      QMessageBox::warning(panel_, "Z1 teach", "Use letters, digits, _ and - only.");
       continue;
     }
     path = config_dir_ + "/Traj_" + name.toStdString() + ".csv";
     if (access(path.c_str(), F_OK) == 0 &&
-        QMessageBox::question(this, "Z1 teach",
+        QMessageBox::question(panel_, "Z1 teach",
                               QString("Traj_%1.csv exists. Overwrite?").arg(name),
                               QMessageBox::Yes | QMessageBox::No,
                               QMessageBox::No) != QMessageBox::Yes)
@@ -318,7 +362,7 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
     std::string err;
     if (!WriteTraj(path, rows, &err))
     {
-      QMessageBox::critical(this, "Z1 teach",
+      QMessageBox::critical(panel_, "Z1 teach",
                             QString("Could not write %1:\n%2")
                                 .arg(QString::fromStdString(path), QString::fromStdString(err)));
       continue;
@@ -331,7 +375,7 @@ void TeachPanel::SaveDialog(std::vector<Row> rows)
                     .arg(name);
   if (name.size() > 10)
     msg += "\n\n(SDK teachRepeat() only takes names up to 10 characters; keys 7/8 are fine.)";
-  QMessageBox::information(this, "Z1 teach", msg);
+  QMessageBox::information(panel_, "Z1 teach", msg);
 }
 
 bool TeachPanel::WriteTraj(const std::string &path, const std::vector<Row> &rows,

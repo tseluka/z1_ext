@@ -272,7 +272,7 @@ starting `sim_ctrl`.
 
 **Teach in sim.** Gazebo has no hand-guiding, and Unitree's own key `7` records all-zero joints
 in sim (it saves `getQFiltered()`, and only the real arm's UDP interface runs that filter). Use the
-*Z1 teach* panel in the top-left corner of the Gazebo window instead. It only listens to the joint
+*Z1 teach* toolbar under the Gazebo menu bar instead. It only listens to the joint
 states. Run only one `roslaunch` at a time: Ctrl-C the old one first, or a joint goes silent and the
 panel says which one.
 1. Click **Start recording** (red, enabled once the sim is playing). The panel shows `● REC`, the
@@ -286,7 +286,8 @@ panel says which one.
 The panel is a gzclient GUI plugin (`z1_ext_gazebo/src/z1_teach_panel.cc`, built by `catkin_make` in
 the container). Only `z1_*.launch` files load it: they start gzclient through
 `launch/include/z1_gui.launch`, which passes `--gui-client-plugin libz1_teach_panel.so`. Plain
-Gazebo and `unitree_gazebo`'s launch files stay stock. A new `z1_*.launch` should include that file
+Gazebo and `unitree_gazebo`'s launch files stay stock. Gazebo puts GUI plugins inside its OpenGL
+view, which glitches on resize, so the plugin moves its widgets into a toolbar on the main window. A new `z1_*.launch` should include that file
 and pass `gui:=false` to `empty_world.launch`. The output folder can be changed with
 `teach_dir:=...`.
 

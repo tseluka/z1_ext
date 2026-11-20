@@ -13,6 +13,9 @@
 #include <gazebo/gui/GuiPlugin.hh>
 #include <gazebo/gui/qt.h>
 #include <QInputDialog>
+#include <QMainWindow>
+#include <QPointer>
+#include <QToolBar>
 #include <ros/callback_queue.h>
 #include <ros/ros.h>
 #include <rosgraph_msgs/Clock.h>
@@ -33,6 +36,7 @@ private slots:
   void OnStart();
   void OnStop();
   void Refresh();
+  void Dock();
 
 private:
   using Row = std::array<double, 14>;   // q1..q6, gripperQ, qd1..qd6, gripperQd
@@ -67,6 +71,9 @@ private:
   double started_ = 0.0;                  // steady-clock seconds the panel came up
   bool busy_ = false;                     // save dialog open
 
+  QPointer<QFrame> panel_;
+  QPointer<QToolBar> toolbar_;
+  int dock_tries_ = 0;
   QLabel *status_ = nullptr;
   QPushButton *start_ = nullptr;
   QPushButton *stop_ = nullptr;

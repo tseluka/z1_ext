@@ -67,8 +67,8 @@ ping 192.168.123.110
 the USB pad as a second keyboard. The layout is in `explanation.md` (sim keys section). It hasn't
 been tested on hardware yet. Releasing every button stops motion within 80 ms.
 
-**Teach in sim:** `roslaunch z1_ext_gazebo z1_rail.launch` puts a *Z1 teach* panel in the top-left
-corner of the Gazebo window. Click **Start recording**, jog the sim arm with `sim_ctrl`, click
+**Teach in sim:** `roslaunch z1_ext_gazebo z1_rail.launch` adds a *Z1 teach* toolbar under the
+Gazebo menu bar. Click **Start recording**, jog the sim arm with `sim_ctrl`, click
 **Stop recording** and name the take in the dialog. It's saved as
 `z1_controller/config/Traj_<name>.csv`, the real teach-mode file, so `2` → `8` → `<name>` replays
 it on the arm. The panel is a gzclient plugin (`z1_ext_gazebo/src/z1_teach_panel.cc`). Only the
