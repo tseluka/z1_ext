@@ -369,7 +369,7 @@ void Controller::startRecording() {
   if (recording_ || !ready_)
     return;
   if (live_ && !link_.alive()) {
-    emit notice(QStringLiteral("Connect to the arm first (live mode records the arm's real motion)."));
+    emit notice(QStringLiteral("Real: connect to the arm first (recording saves the arm's measured motion)."));
     return;
   }
   closeTake();
@@ -480,7 +480,7 @@ QString Controller::urlToPath(const QUrl &url) const { return url.toLocalFile();
 // ------------------------------------------------------------------ playback
 bool Controller::loadTake(const QString &name) {
   if (live_) {
-    emit notice(QStringLiteral("Preview works in teach mode; on the arm use 2 → 8 → name."));
+    emit notice(QStringLiteral("Preview works in Simulation; on the arm use 2 → 8 → name."));
     return false;
   }
   if (recording_)

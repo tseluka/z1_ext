@@ -4,12 +4,15 @@ A desktop app to pose, teach and drive the Unitree Z1 on the z1_ext rail without
 C++17 / Qt 6 / Qt Quick 3D, for Linux and Windows. It doesn't need ROS or Unitree's
 Linux-only SDK.
 
-- **Teach (offline):** the 3D model is the robot. Drag a part with the mouse to turn its
-  joint, record, and save `Traj_<name>.csv`. That's the real teach-mode file, so `2` → `8` →
-  `<name>` replays it on `z1_ctrl` or `sim_ctrl`. Clicking a saved take previews it on the model.
-- **Live:** connects to `z1_ctrl` (real arm) or `sim_ctrl` (Gazebo) over UDP, the same way the
-  SDK does. The arm's measured pose is drawn as a blue ghost. After **Take control**, dragging
-  moves the arm. Recording in live mode saves the arm's measured motion.
+The **Simulation / Real** toggle under **Start recording** picks where motion goes:
+
+- **Simulation:** the 3D model is the robot and nothing is sent anywhere. Drag a part with the
+  mouse to turn its joint, record, and save `Traj_<name>.csv`. That's the real teach-mode file,
+  so `2` → `8` → `<name>` replays it on `z1_ctrl` or `sim_ctrl`. Clicking a saved take previews
+  it on the model.
+- **Real:** also sends UDP packets to `z1_ctrl` (real arm) or `sim_ctrl` (Gazebo), the same way
+  the SDK does. The arm's measured pose is drawn as a blue ghost. After **Take control**,
+  dragging moves the arm. Recording in Real saves the arm's measured motion.
 
 ## Build
 
@@ -39,7 +42,7 @@ AppImage.
 
 | Do | How |
 |---|---|
-| Turn a joint | Left-drag the part. Facing you, it turns like a dial under the pointer; edge-on, it follows the pointer. While the button is held, the joint follows at the speed limit. Releasing the button brakes it within ~40 ms (≤ ~1.6° on), in teach and in live mode. Sliders work the same way. |
+| Turn a joint | Left-drag the part. Facing you, it turns like a dial under the pointer; edge-on, it follows the pointer. While the button is held, the joint follows at the speed limit. Releasing the button brakes it within ~40 ms (≤ ~1.6° on), in Simulation and Real. Sliders work the same way. |
 | Slide the rail | Left-drag the carriage (or the arm base) |
 | Orbit / pan / zoom | Left-drag empty space or the rail / right-drag / wheel. Double-click empty space resets the view. |
 | Keyboard (optional) | Joint-mode keys of `z1_ctrl k`, hold to move, release to stop: `q`/`a` `w`/`s` `e`/`d` `r`/`f` `t`/`g` `y`/`h` move joints 1–6 (+/−) at 0.5 rad/s; `↓`/`↑` gripper (+/−) at 1 rad/s; `x`/`z` rail (+/−) at 0.2 m/s. Ignored while typing in a text field; losing window focus stops everything. |
@@ -59,12 +62,12 @@ to `Documents/Z1 Studio`. Change it with **Folder…**.
 - `Rail_<name>.csv`: `i, x, xd,`, written only when the carriage moved. The arm's file format has
   no rail column, and nothing replays this file yet.
 
-**Live mode:**
+**Real:**
 1. Start the controller in SDK mode, without `k`:
    - sim: `roslaunch z1_ext_gazebo z1_rail.launch sim_ctrl:=false`, then
      `cd /z1_ext/z1_controller/build_sim && ./sim_ctrl` in the container
    - real arm: `./z1_ctrl`
-2. In the app, open **Live**, enter the controller's IP (`127.0.0.1` for the container, which uses
+2. In the app, switch to **Real**, enter the controller's IP (`127.0.0.1` for the container, which uses
    `--net=host`) and click **Connect**. The ghost follows the arm.
 3. Click **Take control**. The model jumps to the arm's pose, then drags and sliders move the arm
    through the speed limiter. **Release** makes the arm hold where it is.
@@ -73,7 +76,7 @@ Safety:
 - If the controller's state stops arriving for 100 ms, control is released.
 - When the app disconnects or quits, `z1_ctrl` stops getting SDK packets and goes **PASSIVE**: the
   arm goes limp. Support it, or home it first.
-- The rail has no UDP channel yet. In live mode it moves on screen and is recorded, but isn't sent.
+- The rail has no UDP channel yet. In Real it moves on screen and is recorded, but isn't sent.
 
 ## How it works
 
@@ -102,6 +105,6 @@ Arm meshes: unitree_ros `z1_description` (BSD-3-Clause, Unitree Robotics).
 cmake -S z1_studio -B z1_studio/build -DZ1_STUDIO_TESTS=ON && cmake --build z1_studio/build
 z1_studio/build/z1_studio_selftest z1_studio/assets 0 1.5 -1 0.54 0 0   # FK, files, protocol sizes
 z1_studio/build/z1_studio_linktest 127.0.0.1                           # needs sim_ctrl in SDK mode
-# Drives the real window with mouse events; add Z1_STUDIO_UITEST_LIVE=127.0.0.1 for live mode:
+# Drives the real window with mouse events; add Z1_STUDIO_UITEST_LIVE=127.0.0.1 for Real:
 Z1_STUDIO_UITEST=/tmp/z1uitest z1_studio/build/z1_studio
 ```
