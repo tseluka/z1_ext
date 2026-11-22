@@ -31,28 +31,24 @@ Rectangle {
             font.bold: row.selected
             Layout.preferredWidth: 54
         }
-        Slider {
+        RelativeSlider {
             id: slider
+            objectName: "dofSlider_" + row.dof
             Layout.fillWidth: true
             from: Studio.dofMin(row.dof)
             to: Studio.dofMax(row.dof)
             enabled: row.enabledForInput
-            stepSize: 0
-            value: { Studio.revision; return pressed ? value : Studio.dofValue(row.dof) }
-            onMoved: Studio.dragDofTo(row.dof, value)
-            onPressedChanged: {
-                if (pressed)
-                    row.picked()
-                else
-                    Studio.stopDof(row.dof)
-            }
+            value: { Studio.revision; return Studio.dofActual(row.dof) }
+            onPressStarted: row.picked()
+            onDragTo: (v) => Studio.dragDofTo(row.dof, v)
+            onReleased: Studio.stopDof(row.dof)
         }
         Label {
             Layout.preferredWidth: 62
             horizontalAlignment: Text.AlignRight
             color: "#d6dae2"
             font.family: "monospace"
-            text: { Studio.revision; return (Studio.dofValue(row.dof) * row.scaleOut).toFixed(1) + (row.prismatic ? " mm" : "°") }
+            text: { Studio.revision; return (Studio.dofActual(row.dof) * row.scaleOut).toFixed(1) + (row.prismatic ? " mm" : "°") }
         }
     }
     TapHandler { onTapped: row.picked() }

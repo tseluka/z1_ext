@@ -11,7 +11,7 @@ The **Simulation / Real** toggle under **Start recording** picks where motion go
   so `2` → `8` → `<name>` replays it on `z1_ctrl` or `sim_ctrl`. Clicking a saved take previews
   it on the model.
 - **Real:** also sends UDP packets to `z1_ctrl` (real arm) or `sim_ctrl` (Gazebo), the same way
-  the SDK does. The arm's measured pose is drawn as a blue ghost. After **Take control**,
+  the SDK does. The arm's measured pose is drawn as a blue ghost. After you check **In Control**,
   dragging moves the arm. Recording in Real saves the arm's measured motion.
 
 ## Build
@@ -46,9 +46,9 @@ AppImage.
 | Slide the rail | Left-drag the carriage (or the arm base) |
 | Orbit / pan / zoom | Left-drag empty space or the rail / right-drag / wheel. Double-click empty space resets the view. |
 | Keyboard (optional) | Joint-mode keys of `z1_ctrl k`, hold to move, release to stop: `q`/`a` `w`/`s` `e`/`d` `r`/`f` `t`/`g` `y`/`h` move joints 1–6 (+/−) at 0.5 rad/s; `↓`/`↑` gripper (+/−) at 1 rad/s; `x`/`z` rail (+/−) at 0.2 m/s. `` ` `` back to start, `=` calibration (below). Ignored while typing in a text field; losing window focus stops everything. |
-| Back to start (`` ` `` or **Home**) | Simulation: all joints to 0. Real: asks the controller for BACKTOSTART (works from PASSIVE or joint mode) and releases control while it moves. |
+| Back to start (`` ` `` or **Home**) | Simulation: all joints to 0. Real: asks the controller for BACKTOSTART (works from PASSIVE or joint mode). If **In Control** is checked it stays checked; the app stops sending targets while z1_ctrl moves, then takes control back from where the arm ends. |
 | Calibration (`=`) | Simulation: sends the carriage to its calibration position (−0.498 m, like `sim_ctrl`). Real: asks first, then makes the arm PASSIVE (limp) and requests CALIBRATION, which takes the current pose as zero. `libZ1` only accepts calibration from PASSIVE. `sim_ctrl` also homes its carriage. |
-| Sliders | One per joint in the side panel. Hovering a part, or jogging it with a key, highlights its row. |
+| Sliders | One per joint in the side panel, plus Speed. Clicking doesn't jump; dragging moves the value by the distance dragged, and the handle shows the joint's real value. Hovering a part, or jogging it with a key, highlights its row. |
 
 The model never moves faster than the speed limits allow, so a recorded take is one the arm can
 follow:
@@ -71,8 +71,9 @@ to `Documents/Z1 Studio`. Change it with **Folder…**.
    - real arm: `./z1_ctrl`
 2. In the app, switch to **Real**, enter the controller's IP (`127.0.0.1` for the container, which uses
    `--net=host`) and click **Connect**. The ghost follows the arm.
-3. Click **Take control**. The model jumps to the arm's pose, then drags and sliders move the arm
-   through the speed limiter. **Release** makes the arm hold where it is.
+3. Check **In Control** (under the connection status). The model jumps to the arm's pose, then
+   drags, sliders and keys move the arm through the speed limiter. Unchecking it makes the arm
+   hold where it is. The app only accepts state from the address you connected to.
 
 Safety:
 - If the controller's state stops arriving for 100 ms, control is released.

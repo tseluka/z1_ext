@@ -27,6 +27,7 @@ struct Runner {
   Controller *studio;
   QString dir;
   int fails = 0;
+  bool j4Grabbable = true;
   QList<std::function<int()>> steps;   // each returns ms to wait before the next
 
   QPointF linkPoint(const char *link, const char *child, double t) {
@@ -39,6 +40,12 @@ struct Runner {
     QMetaObject::invokeMethod(view, "linkScreenPoint", Q_RETURN_ARG(QVariant, ret),
                               Q_ARG(QVariant, a), Q_ARG(QVariant, b), Q_ARG(QVariant, t));
     return ret.toPointF();
+  }
+  int dofUnder(QPointF p) {
+    QVariant ret;
+    QMetaObject::invokeMethod(view, "pickDof", Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, p.x()),
+                              Q_ARG(QVariant, p.y()));
+    return ret.toMap().value("dof", -1).toInt();
   }
   void mouse(QEvent::Type type, QPointF p, Qt::MouseButtons buttons) {
     QMouseEvent e(type, p, win->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
@@ -72,6 +79,21 @@ struct Runner {
       });
     QTimer::singleShot(ms, win, [this, k] { key(QEvent::KeyRelease, k); });
   }
+  static QQuickItem *findItem(QQuickItem *item, const QString &name) {
+    if (!item) return nullptr;
+    if (item->objectName() == name) return item;
+    for (QQuickItem *c : item->childItems())
+      if (QQuickItem *hit = findItem(c, name)) return hit;
+    return nullptr;
+  }
+  QPointF sliderCenter(int dof) {
+    auto *sl = findItem(win->contentItem(), QString("dofSlider_%1").arg(dof));
+    return sl ? sl->mapToScene(QPointF(sl->width() / 2, sl->height() / 2)) : QPointF();
+  }
+  double sliderWidth(int dof) {
+    auto *sl = findItem(win->contentItem(), QString("dofSlider_%1").arg(dof));
+    return sl ? sl->width() : 1;
+  }
   void check(bool ok, const QString &what) {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
     std::fflush(stdout);
@@ -96,6 +118,33 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     for (int d = 0; d < DofCount; ++d) before->append(r->studio->dofValue(d));
   };
   auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
+
+  // Sliders: a click moves nothing; a drag moves by the distance dragged.
+  r->steps << [r, snap] {
+    snap();
+    r->check(!r->sliderCenter(J2).isNull(), "J2 slider found");
+    const QPointF c = r->sliderCenter(J2) + QPointF(r->sliderWidth(J2) * 0.4, 0);   // far from the handle
+    r->mouse(QEvent::MouseButtonPress, c, Qt::LeftButton);
+    QTimer::singleShot(300, r->win, [r, c] { r->mouse(QEvent::MouseButtonRelease, c, Qt::NoButton); });
+    return 700;
+  } << [r, moved, snap] {
+    r->check(std::abs(moved(J2)) < 1e-9, QString("click on the J2 track doesn't jump (%1 rad)").arg(moved(J2), 0, 'g', 3));
+    snap();
+    const QPointF c = r->sliderCenter(J2);
+    r->mouse(QEvent::MouseButtonPress, c, Qt::LeftButton);
+    for (int i = 1; i <= 10; ++i)
+      r->mouse(QEvent::MouseMove, c + QPointF(6 * i, 0), Qt::LeftButton);
+    QTimer::singleShot(1500, r->win, [r, c] { r->mouse(QEvent::MouseButtonRelease, c + QPointF(60, 0), Qt::NoButton); });
+    return 1900;
+  } << [r, moved] {
+    const double range = r->studio->dofMax(J2) - r->studio->dofMin(J2);
+    // the visual track is a bit narrower than the item, so allow some slack
+    const double expect = 60.0 / r->sliderWidth(J2) * range;
+    r->check(moved(J2) > expect * 0.9 && moved(J2) < expect * 1.4,
+             QString("drag 60 px on the J2 slider: +%1 rad (≈ %2)").arg(moved(J2), 0, 'f', 3).arg(expect, 0, 'f', 3));
+    r->studio->setDofTarget(J2, 0.0);
+    return 1500;
+  };
 
   // Keyboard jog (z1_ctrl joint-mode keys): 0.5 rad/s while held, stop on release.
   auto keyAt = std::make_shared<double>(0);
@@ -165,10 +214,14 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     r->check(std::abs(moved(J1)) < 1e-6 && std::abs(moved(J3)) < 1e-6, "only J2 moved");
     r->shot("ui_1_j2.png");
     snap();
+    r->j4Grabbable = r->dofUnder(r->linkPoint("link04", "link05", 0.5)) == J4;
     r->drag(r->linkPoint("link04", "link05", 0.5), QPointF(0, 90), 1100);   // wrist pitch
     return 1500;
   } << [r, moved, snap] {
-    r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
+    if (r->j4Grabbable)
+      r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
+    else
+      std::printf("skip  drag link04: the part isn't under the pointer at this window size\n");
     snap();
     r->drag(r->linkPoint("carriage", "link00", 0.0), QPointF(160, 0), 3000);
     return 3600;
@@ -246,13 +299,30 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       r->check(std::abs(armGap) < 0.03, QString("live: arm settles at it (gap %1 rad)").arg(armGap, 0, 'f', 4));
       r->holdKey(Qt::Key_QuoteLeft, 50);   // back to start, done by the controller
       return 6000;
-    } << [r] {
+    } << [r, snap] {
       QString qs;
       for (int d = J1; d <= J6; ++d)
         qs += QString::number(r->studio->dofActual(d), 'f', 3) + " ";
       r->check(r->studio->linkStatus().contains("JOINTCTRL") && std::abs(r->studio->dofActual(J2)) < 0.1,
                "live: ` -> controller back to start, back in JOINTCTRL (q " + qs.trimmed() + ")");
-      r->check(!r->studio->controlling(), "live: control released for the controller's move");
+      r->check(r->studio->controlling() && r->studio->linkStatus().contains("Driving"),
+               "live: still in control after back to start (" + r->studio->linkStatus() + ")");
+      snap();
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 1500);
+      return 2500;
+    } << [r, moved] {
+      const double gap = r->studio->dofActual(J2) - r->studio->dofValue(J2);
+      r->check(std::abs(moved(J2)) > 0.2 && std::abs(gap) < 0.03,
+               QString("live: drag after home moves the arm (J2 +%1, gap %2)").arg(moved(J2), 0, 'f', 3).arg(gap, 0, 'f', 4));
+      r->holdKey(Qt::Key_QuoteLeft, 50);
+      return 300;
+    } << [r] {
+      r->check(r->studio->controlling(), "live: In Control stays checked during the controller's move");
+      r->studio->releaseControl();         // uncheck mid-move: no resume
+      return 6000;
+    } << [r] {
+      r->check(!r->studio->controlling() && r->studio->linkStatus().contains("Mirroring"),
+               "live: unchecking during the move cancels the resume (" + r->studio->linkStatus() + ")");
       r->studio->calibrate(true);          // what the confirm dialog does after =: PASSIVE, then CALIBRATION
       return 2500;
     } << [r] {

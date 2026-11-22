@@ -107,7 +107,7 @@ double Controller::clampDof(int d, double v) const { return qBound(dofMin(d), v,
 void Controller::setDofTarget(int d, double v) {
   if (d < 0 || d >= DofCount || playing_)
     return;
-  if (live_ && d != Rail && !controlling())
+  if (live_ && d != Rail && !link_.driving())
     return;   // the arm isn't ours: the model follows it
   target_[d] = clampDof(d, v);
 }
@@ -122,7 +122,7 @@ void Controller::dragDofTo(int d, double v) {
 void Controller::stopDof(int d) {
   if (d < 0 || d >= DofCount || playing_)
     return;
-  if (live_ && d != Rail && !controlling())
+  if (live_ && d != Rail && !link_.driving())
     return;
   const double v = v_[d];
   target_[d] = clampDof(d, q_[d] + v * std::abs(v) / (2.0 * BRAKE[d]));
@@ -140,7 +140,7 @@ void Controller::jog(int d, int dir) {
     stopDof(d);
     return;
   }
-  if (playing_ || (live_ && d != Rail && !controlling()))
+  if (playing_ || (live_ && d != Rail && !link_.driving()))
     return;
   jog_[d] = dir;
   braking_[d] = false;
@@ -169,8 +169,8 @@ void Controller::backToStart() {
     emit notice(QStringLiteral("Real: connect to the arm first."));
     return;
   }
-  link_.release();
-  link_.requestState(proto::ArmFSMState::BACKTOSTART);
+  // z1_ctrl runs its own move; if we were in control, we take it back once it's done.
+  link_.requestState(proto::ArmFSMState::BACKTOSTART, proto::ArmFSMState::INVALID, link_.inControl());
   emit notice(QStringLiteral("Back to start (z1_ctrl)…"));
   emit linkChanged();
 }
@@ -269,9 +269,7 @@ void Controller::releaseControl() {
   emit linkChanged();
 }
 
-bool Controller::controlling() const {
-  return link_.phase() == Z1Link::Phase::Tracking || link_.phase() == Z1Link::Phase::Request;
-}
+bool Controller::controlling() const { return link_.inControl(); }
 
 QString Controller::linkStatus() const {
   using P = Z1Link::Phase;
@@ -287,6 +285,7 @@ QString Controller::linkStatus() const {
   case P::Tracking: return QStringLiteral("Driving the arm (%1)").arg(arm);
   case P::Holding: return QStringLiteral("Holding (%1)").arg(arm);
   case P::Command: return QStringLiteral("Requesting a state change (%1)…").arg(arm);
+  case P::Resume: return QStringLiteral("Controller moving (%1), control resumes after").arg(arm);
   default: return {};
   }
 }
@@ -337,7 +336,7 @@ void Controller::step() {
       emit playbackChanged();
     }
   } else {
-    const bool follow = live_ && !controlling();
+    const bool follow = live_ && !link_.driving();
     for (int d = 0; d < DofCount; ++d) {
       if (follow && d != Rail) {
         jog_[d] = 0;

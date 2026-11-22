@@ -49,11 +49,18 @@ void Z1Link::takeControl() {
 void Z1Link::release() {
   if (phase_ == Phase::Tracking || phase_ == Phase::Request)
     setPhase(Phase::Holding);
+  if (phase_ == Phase::Resume)
+    setPhase(Phase::Mirror);
+  if (resume_) {
+    resume_ = false;
+    emit phaseChanged();
+  }
 }
 
-void Z1Link::requestState(ArmFSMState s, ArmFSMState then) {
+void Z1Link::requestState(ArmFSMState s, ArmFSMState then, bool resume) {
   if (phase_ == Phase::Off)
     return;
+  resume_ = resume;
   commandState_ = s;
   commandNext_ = then;
   commandSince_.start();
@@ -65,6 +72,7 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
     return;
   if (phase_ != Phase::Mirror && !alive()) {
     error_ = QStringLiteral("No arm state for %1 ms: control released").arg(WATCHDOG_MS);
+    resume_ = false;
     setPhase(Phase::Mirror);
   }
   if (phase_ == Phase::Request && alive() && state_.state == ArmFSMState::JOINTCTRL)
@@ -75,11 +83,24 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
       commandNext_ = ArmFSMState::INVALID;
       commandSince_.start();
     } else {
-      setPhase(Phase::Mirror);   // accepted: the controller runs it on its own
+      // accepted: the controller runs it on its own
+      if (resume_)
+        commandSince_.start();
+      setPhase(resume_ ? Phase::Resume : Phase::Mirror);
     }
+  }
+  if (phase_ == Phase::Resume && alive() && state_.state == ArmFSMState::JOINTCTRL) {
+    resume_ = false;
+    setPhase(Phase::Tracking);
+  }
+  if (phase_ == Phase::Resume && commandSince_.elapsed() > 15000) {
+    error_ = QStringLiteral("The controller didn't return to joint control: control released");
+    resume_ = false;
+    setPhase(Phase::Mirror);
   }
   if (phase_ == Phase::Command && commandSince_.elapsed() > 2000) {
     error_ = QStringLiteral("The controller didn't enter %1").arg(proto::stateName(commandState_));
+    resume_ = false;
     setPhase(Phase::Mirror);
   }
 
@@ -89,6 +110,7 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
   cmd.head[1] = 0xFF;
   switch (phase_) {
   case Phase::Mirror:
+  case Phase::Resume:
     cmd.state = ArmFSMState::INVALID;
     break;
   case Phase::Request:
@@ -116,6 +138,10 @@ void Z1Link::onReadyRead() {
   bool got = false;
   while (sock_.hasPendingDatagrams()) {
     const QNetworkDatagram d = sock_.receiveDatagram();
+    // Only the controller we connected to: sim_ctrl / z1_ctrl send state to port 8072 whether or
+    // not anyone listens, so another controller on this machine would otherwise be mirrored.
+    if (!d.senderAddress().isEqual(host_, QHostAddress::TolerantConversion))
+      continue;
     const QByteArray b = d.data();
     if (b.size() != int(sizeof(proto::RecvState)))
       continue;

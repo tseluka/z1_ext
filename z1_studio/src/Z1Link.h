@@ -6,7 +6,9 @@
 //   Request  : sends JOINTCTRL until the controller reports JOINTCTRL.
 //   Tracking : JOINTCTRL + track, jointCmd = commanded q / dq (the controller keeps its own gains).
 //   Holding  : JOINTCTRL without track: the arm holds where it is.
-//   Command  : one FSM request (BACKTOSTART / CALIBRATION), then back to Mirror.
+//   Command  : one FSM request (BACKTOSTART / CALIBRATION), then back to Mirror ...
+//   Resume   : ... or, if we were in control, send INVALID until the controller is back in
+//              JOINTCTRL (its own move finished), then Tracking again.
 // No state for WATCHDOG_MS drops back to Mirror; control must be taken again explicitly.
 #pragma once
 
@@ -24,7 +26,7 @@ namespace z1 {
 class Z1Link : public QObject {
   Q_OBJECT
 public:
-  enum class Phase { Off, Mirror, Request, Tracking, Holding, Command };
+  enum class Phase { Off, Mirror, Request, Tracking, Holding, Command, Resume };
   static constexpr int WATCHDOG_MS = 100;
 
   explicit Z1Link(QObject *parent = nullptr);
@@ -39,7 +41,11 @@ public:
   void release();          // Tracking -> Holding
   // Command: ask the controller for one FSM state (BACKTOSTART, CALIBRATION, ...), like the SDK's
   // setFsm(): send it until the arm reports it, then go back to Mirror and let it run.
-  void requestState(proto::ArmFSMState s, proto::ArmFSMState then = proto::ArmFSMState::INVALID);
+  void requestState(proto::ArmFSMState s, proto::ArmFSMState then = proto::ArmFSMState::INVALID,
+                    bool resume = false);
+  bool driving() const { return phase_ == Phase::Tracking || phase_ == Phase::Request; }
+  // In control from the user's point of view: driving, or handing back after the controller's move.
+  bool inControl() const { return driving() || phase_ == Phase::Resume || (phase_ == Phase::Command && resume_); }
   QString takeError() { QString e = error_; error_.clear(); return e; }
 
   Phase phase() const { return phase_; }
@@ -69,6 +75,7 @@ private:
   proto::ArmFSMState commandState_ = proto::ArmFSMState::INVALID;
   QElapsedTimer commandSince_;
   proto::ArmFSMState commandNext_ = proto::ArmFSMState::INVALID;   // requested once s is reached
+  bool resume_ = false;
 };
 
 }  // namespace z1

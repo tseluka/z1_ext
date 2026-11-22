@@ -44,6 +44,55 @@ Rectangle {
                 Label { text: "Z1 Studio"; font.pixelSize: 20; font.bold: true; color: "white" }
             }
 
+            // ------------------------------------------------ Real: connection + control
+            ColumnLayout {
+                visible: Studio.live
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.fillWidth: true
+                spacing: 6
+                RowLayout {
+                    TextField {
+                        id: hostField
+                        Layout.fillWidth: true
+                        text: settings.host
+                        enabled: !Studio.linkOpen
+                        placeholderText: "controller IP"
+                    }
+                    Button {
+                        text: Studio.linkOpen ? "Disconnect" : "Connect"
+                        onClicked: {
+                            if (Studio.linkOpen) {
+                                Studio.disconnectLink()
+                            } else if (Studio.connectLink(hostField.text)) {
+                                settings.host = hostField.text
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Rectangle {
+                        width: 10; height: 10; radius: 5
+                        color: !Studio.linkOpen ? "#555" : !Studio.linkAlive ? "#d9a53d"
+                             : Studio.controlling ? "#4caf50" : "#3d7bd9"
+                    }
+                    Label { text: Studio.linkStatus; color: "#d6dae2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                }
+                CheckBox {
+                    id: controlBox
+                    text: "In Control"
+                    checked: Studio.controlling
+                    enabled: Studio.linkAlive || Studio.controlling
+                    onClicked: {
+                        if (Studio.controlling)
+                            Studio.releaseControl()
+                        else
+                            Studio.takeControl()
+                        checked = Qt.binding(() => Studio.controlling)
+                    }
+                }
+            }
+
             // ------------------------------------------------ joints
             ColumnLayout {
                 Layout.leftMargin: 10
@@ -66,11 +115,11 @@ Rectangle {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     Label { text: "Speed"; color: "#d6dae2"; Layout.preferredWidth: 54 }
-                    Slider {
+                    RelativeSlider {
                         Layout.fillWidth: true
                         from: 0.05; to: 1.0
                         value: Studio.speedScale
-                        onMoved: Studio.speedScale = value
+                        onDragTo: (v) => Studio.speedScale = v
                     }
                     Label {
                         text: Math.round(Studio.speedScale * 100) + " %"
@@ -135,53 +184,6 @@ Rectangle {
                             palette.button: active ? "#3d7bd9" : "#2b2f38"
                             palette.buttonText: active ? "white" : "#aab2c0"
                             onClicked: Studio.live = (index === 1)
-                        }
-                    }
-                }
-                ColumnLayout {
-                    visible: Studio.live
-                    Layout.fillWidth: true
-                    spacing: 6
-                    RowLayout {
-                        TextField {
-                            id: hostField
-                            Layout.fillWidth: true
-                            text: settings.host
-                            enabled: !Studio.linkOpen
-                            placeholderText: "controller IP"
-                        }
-                        Button {
-                            text: Studio.linkOpen ? "Disconnect" : "Connect"
-                            onClicked: {
-                                if (Studio.linkOpen) {
-                                    Studio.disconnectLink()
-                                } else if (Studio.connectLink(hostField.text)) {
-                                    settings.host = hostField.text
-                                }
-                            }
-                        }
-                    }
-                    RowLayout {
-                        Rectangle {
-                            width: 10; height: 10; radius: 5
-                            color: !Studio.linkOpen ? "#555" : !Studio.linkAlive ? "#d9a53d"
-                                 : Studio.controlling ? "#4caf50" : "#3d7bd9"
-                        }
-                        Label { text: Studio.linkStatus; color: "#d6dae2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                    }
-                    RowLayout {
-                        Button {
-                            text: "Take control"
-                            enabled: Studio.linkAlive && !Studio.controlling
-                            highlighted: enabled
-                            Layout.fillWidth: true
-                            onClicked: Studio.takeControl()
-                        }
-                        Button {
-                            text: "Release"
-                            enabled: Studio.controlling
-                            Layout.fillWidth: true
-                            onClicked: Studio.releaseControl()
                         }
                     }
                 }

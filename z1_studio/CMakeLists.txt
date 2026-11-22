@@ -31,6 +31,7 @@ qt_add_qml_module(z1_studio
         qml/RobotLinks.qml
         qml/SidePanel.qml
         qml/DofRow.qml
+        qml/RelativeSlider.qml
         qml/SaveTakeDialog.qml
     SOURCES
         src/MeshGeometry.cpp src/MeshGeometry.h
