@@ -162,6 +162,8 @@ private:
   void sampleRecording();
   void updatePoses();
   double clampDof(int d, double v) const;
+  // In Control, but z1_ctrl is running its own move (back to start): inputs wait, the model follows.
+  bool controllerBusy() const { return link_.inControl() && !link_.driving(); }
   std::array<double, 7> armQ() const;
   std::array<double, 7> armV() const;
 

@@ -107,7 +107,7 @@ double Controller::clampDof(int d, double v) const { return qBound(dofMin(d), v,
 void Controller::setDofTarget(int d, double v) {
   if (d < 0 || d >= DofCount || playing_)
     return;
-  if (live_ && d != Rail && !link_.driving())
+  if (d != Rail && controllerBusy())
     return;   // the arm isn't ours: the model follows it
   target_[d] = clampDof(d, v);
 }
@@ -122,7 +122,7 @@ void Controller::dragDofTo(int d, double v) {
 void Controller::stopDof(int d) {
   if (d < 0 || d >= DofCount || playing_)
     return;
-  if (live_ && d != Rail && !link_.driving())
+  if (d != Rail && controllerBusy())
     return;
   const double v = v_[d];
   target_[d] = clampDof(d, q_[d] + v * std::abs(v) / (2.0 * BRAKE[d]));
@@ -140,7 +140,7 @@ void Controller::jog(int d, int dir) {
     stopDof(d);
     return;
   }
-  if (playing_ || (live_ && d != Rail && !link_.driving()))
+  if (playing_ || (d != Rail && controllerBusy()))
     return;
   jog_[d] = dir;
   braking_[d] = false;
@@ -161,12 +161,9 @@ void Controller::home() {
 }
 
 void Controller::backToStart() {
-  if (!live_) {
+  // In Control: z1_ctrl's own back-to-start. Otherwise: the model.
+  if (!link_.inControl() || !link_.alive()) {
     home();
-    return;
-  }
-  if (!link_.alive()) {
-    emit notice(QStringLiteral("Teach IRL: connect to the arm first."));
     return;
   }
   // z1_ctrl runs its own move; if we were in control, we take it back once it's done.
@@ -178,14 +175,10 @@ void Controller::backToStart() {
 void Controller::calibrate(bool confirmed) {
   if (playing_ || recording_)
     return;
-  if (!live_) {
+  if (!link_.inControl() || !link_.alive()) {
     target_[Rail] = RAIL_CALIB;
     braking_[Rail] = false;
     jog_[Rail] = 0;
-    return;
-  }
-  if (!link_.alive()) {
-    emit notice(QStringLiteral("Teach IRL: connect to the arm first."));
     return;
   }
   // libZ1 only enters calibration from PASSIVE (State_Passive::checkChange).
@@ -220,13 +213,8 @@ void Controller::setLive(bool on) {
     emit liveChanged();   // let the switch snap back
     return;
   }
-  closeTake();
-  if (!on)
-    link_.mirror();   // stay connected (the ghost keeps showing the arm), but command nothing
-  live_ = on;
+  live_ = on;   // only changes what recording samples: the measured arm or the model
   emit liveChanged();
-  emit linkChanged();
-  dirty_ = true;
 }
 
 // ------------------------------------------------------------------ live link
@@ -251,10 +239,7 @@ void Controller::disconnectLink() {
 }
 
 void Controller::takeControl() {
-  if (!live_) {
-    emit notice(QStringLiteral("Check Teach IRL to drive the arm."));
-    return;
-  }
+  closeTake();   // a preview playing into the arm would be a teach-repeat
   if (!link_.alive()) {
     emit notice(QStringLiteral("No state from the arm: is z1_ctrl / sim_ctrl running without `k`?"));
     return;
@@ -310,7 +295,7 @@ void Controller::onTimer() {
     lastAlive_ = link_.alive();
     emit linkChanged();
   }
-  if (live_ && link_.phase() != Z1Link::Phase::Off)
+  if (link_.phase() != Z1Link::Phase::Off)
     emit linkChanged();   // status text follows the arm's FSM state
   if (recording_)
     emit recordProgress();
@@ -322,7 +307,7 @@ void Controller::onTimer() {
 
 void Controller::step() {
   const double s = speedScale_;
-  const bool alive = live_ && link_.alive();
+  const bool alive = link_.inControl() && link_.alive();
   if (link_.alive()) {
     const auto aq = link_.q();
     for (int i = 0; i < 7; ++i) {
@@ -343,7 +328,7 @@ void Controller::step() {
       emit playbackChanged();
     }
   } else {
-    const bool follow = live_ && !link_.driving();
+    const bool follow = controllerBusy();
     for (int d = 0; d < DofCount; ++d) {
       if (follow && d != Rail) {
         jog_[d] = 0;
@@ -389,8 +374,8 @@ void Controller::step() {
       dirty_ = true;
     }
   }
-  link_.tick(armQ(), armV());   // no-op when not connected; only INVALID unless Teach IRL drives
-  if (!live_)
+  link_.tick(armQ(), armV());   // no-op when not connected; joint targets only when In Control
+  if (!alive)
     actual_ = q_;
   else
     actual_[Rail] = q_[Rail];   // no rail feedback over UDP
@@ -540,8 +525,8 @@ QString Controller::urlToPath(const QUrl &url) const { return url.toLocalFile();
 
 // ------------------------------------------------------------------ playback
 bool Controller::loadTake(const QString &name) {
-  if (live_) {
-    emit notice(QStringLiteral("Preview works with Teach IRL unchecked; on the arm use 2 → 8 → name."));
+  if (link_.inControl()) {
+    emit notice(QStringLiteral("Uncheck In Control to preview; on the arm use 2 → 8 → name."));
     return false;
   }
   if (recording_)

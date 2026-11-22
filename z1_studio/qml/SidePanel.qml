@@ -81,7 +81,7 @@ Rectangle {
                     id: controlBox
                     text: "In Control"
                     checked: Studio.controlling
-                    enabled: Studio.live && (Studio.linkAlive || Studio.controlling)
+                    enabled: Studio.linkAlive || Studio.controlling
                     onClicked: {
                         if (Studio.controlling)
                             Studio.releaseControl()
@@ -106,7 +106,7 @@ Rectangle {
                         Layout.fillWidth: true
                         selected: panel.selectedDof === modelData
                         hovered: panel.hoverDof === modelData
-                        enabledForInput: !Studio.playing && (!Studio.live || modelData === 0 || Studio.controlling)
+                        enabledForInput: !Studio.playing
                         onPicked: panel.dofPicked(modelData)
                     }
                 }
@@ -130,7 +130,7 @@ Rectangle {
                 Button {
                     text: "Home (all joints 0)"
                     Layout.leftMargin: 8
-                    enabled: !Studio.playing && (!Studio.live || Studio.linkAlive)
+                    enabled: !Studio.playing
                     onClicked: Studio.backToStart()
                 }
             }
@@ -166,8 +166,8 @@ Rectangle {
                         text: (Studio.recordRows / 250).toFixed(2) + " s"
                     }
                 }
-                // Teach IRL: drags / keys / recording use the real arm (z1_ctrl / sim_ctrl over UDP).
-                // Unchecked: everything stays inside Z1 Studio; a connected arm is only mirrored.
+                // Teach IRL: recording saves the real arm's measured motion; unchecked, the model's.
+                // (Driving the arm is In Control, at the top.)
                 CheckBox {
                     id: irlBox
                     text: "Teach IRL"
@@ -210,7 +210,7 @@ Rectangle {
                         height: 30
                         text: modelData
                         highlighted: Studio.loadedTake === modelData
-                        enabled: !Studio.live && !Studio.recording
+                        enabled: !Studio.controlling && !Studio.recording
                         onClicked: Studio.loadTake(modelData)
                     }
                     Label {
