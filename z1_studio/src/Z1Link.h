@@ -39,6 +39,7 @@ public:
 
   void takeControl();      // Mirror/Holding -> Request -> Tracking
   void release();          // Tracking -> Holding
+  void mirror();           // stop commanding entirely: back to Mirror (Teach IRL unchecked)
   // Command: ask the controller for one FSM state (BACKTOSTART, CALIBRATION, ...), like the SDK's
   // setFsm(): send it until the arm reports it, then go back to Mirror and let it run.
   void requestState(proto::ArmFSMState s, proto::ArmFSMState then = proto::ArmFSMState::INVALID,

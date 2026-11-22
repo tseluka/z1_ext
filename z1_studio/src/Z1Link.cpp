@@ -57,6 +57,13 @@ void Z1Link::release() {
   }
 }
 
+void Z1Link::mirror() {
+  resume_ = false;
+  if (phase_ != Phase::Off)
+    setPhase(Phase::Mirror);
+  emit phaseChanged();
+}
+
 void Z1Link::requestState(ArmFSMState s, ArmFSMState then, bool resume) {
   if (phase_ == Phase::Off)
     return;

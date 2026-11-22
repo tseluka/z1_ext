@@ -85,7 +85,7 @@ Item {
             }
             RobotLinks {
                 ghost: true
-                visible: Studio.live && Studio.linkAlive
+                visible: Studio.linkAlive
             }
         }
     }

@@ -170,6 +170,7 @@ private:
   QString loadError_;
 
   QVector<double> target_, q_, v_, actual_;
+  QVector<double> arm_;   // last measured arm pose (shown as the ghost whenever connected)
   bool braking_[DofCount] = {};
   int jog_[DofCount] = {};
   QVector<QMatrix4x4> pose_, ghostPose_;

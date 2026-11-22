@@ -44,9 +44,8 @@ Rectangle {
                 Label { text: "Z1 Studio"; font.pixelSize: 20; font.bold: true; color: "white" }
             }
 
-            // ------------------------------------------------ Real: connection + control
+            // ------------------------------------------------ arm connection (always shown) + control
             ColumnLayout {
-                visible: Studio.live
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
                 Layout.fillWidth: true
@@ -82,7 +81,7 @@ Rectangle {
                     id: controlBox
                     text: "In Control"
                     checked: Studio.controlling
-                    enabled: Studio.linkAlive || Studio.controlling
+                    enabled: Studio.live && (Studio.linkAlive || Studio.controlling)
                     onClicked: {
                         if (Studio.controlling)
                             Studio.releaseControl()
@@ -167,24 +166,16 @@ Rectangle {
                         text: (Studio.recordRows / 250).toFixed(2) + " s"
                     }
                 }
-                // Simulation: record in Z1 Studio only. Real: also drive z1_ctrl / sim_ctrl over UDP.
-                RowLayout {
-                    spacing: 6
-                    Layout.fillWidth: true
-                    Repeater {
-                        model: ["Simulation", "Real"]
-                        Button {
-                            required property int index
-                            required property string modelData
-                            readonly property bool active: (index === 1) === Studio.live
-                            text: modelData
-                            Layout.fillWidth: true
-                            font.bold: active
-                            enabled: !Studio.recording
-                            palette.button: active ? "#3d7bd9" : "#2b2f38"
-                            palette.buttonText: active ? "white" : "#aab2c0"
-                            onClicked: Studio.live = (index === 1)
-                        }
+                // Teach IRL: drags / keys / recording use the real arm (z1_ctrl / sim_ctrl over UDP).
+                // Unchecked: everything stays inside Z1 Studio; a connected arm is only mirrored.
+                CheckBox {
+                    id: irlBox
+                    text: "Teach IRL"
+                    checked: Studio.live
+                    enabled: !Studio.recording
+                    onClicked: {
+                        Studio.live = !Studio.live
+                        checked = Qt.binding(() => Studio.live)
                     }
                 }
             }

@@ -49,7 +49,7 @@ QString findTakesDir() {
 
 Controller::Controller(const QString &assetsDir, QObject *parent)
     : QObject(parent), target_(DofCount, 0.0), q_(DofCount, 0.0), v_(DofCount, 0.0),
-      actual_(DofCount, 0.0) {
+      actual_(DofCount, 0.0), arm_(DofCount, 0.0) {
   ready_ = kin_.load(assetsDir, &loadError_);
   if (ready_) {
     // Start at zero = the arm's folded rest pose (backToStart), rail centred.
@@ -166,7 +166,7 @@ void Controller::backToStart() {
     return;
   }
   if (!link_.alive()) {
-    emit notice(QStringLiteral("Real: connect to the arm first."));
+    emit notice(QStringLiteral("Teach IRL: connect to the arm first."));
     return;
   }
   // z1_ctrl runs its own move; if we were in control, we take it back once it's done.
@@ -185,7 +185,7 @@ void Controller::calibrate(bool confirmed) {
     return;
   }
   if (!link_.alive()) {
-    emit notice(QStringLiteral("Real: connect to the arm first."));
+    emit notice(QStringLiteral("Teach IRL: connect to the arm first."));
     return;
   }
   // libZ1 only enters calibration from PASSIVE (State_Passive::checkChange).
@@ -222,7 +222,7 @@ void Controller::setLive(bool on) {
   }
   closeTake();
   if (!on)
-    disconnectLink();
+    link_.mirror();   // stay connected (the ghost keeps showing the arm), but command nothing
   live_ = on;
   emit liveChanged();
   emit linkChanged();
@@ -251,6 +251,10 @@ void Controller::disconnectLink() {
 }
 
 void Controller::takeControl() {
+  if (!live_) {
+    emit notice(QStringLiteral("Check Teach IRL to drive the arm."));
+    return;
+  }
   if (!link_.alive()) {
     emit notice(QStringLiteral("No state from the arm: is z1_ctrl / sim_ctrl running without `k`?"));
     return;
@@ -319,10 +323,13 @@ void Controller::onTimer() {
 void Controller::step() {
   const double s = speedScale_;
   const bool alive = live_ && link_.alive();
-  if (alive) {
+  if (link_.alive()) {
     const auto aq = link_.q();
-    for (int i = 0; i < 7; ++i)
-      actual_[J1 + i] = aq[i];
+    for (int i = 0; i < 7; ++i) {
+      arm_[J1 + i] = aq[i];
+      if (alive)
+        actual_[J1 + i] = aq[i];
+    }
     dirty_ = true;
   }
 
@@ -382,8 +389,7 @@ void Controller::step() {
       dirty_ = true;
     }
   }
-  if (live_)
-    link_.tick(armQ(), armV());
+  link_.tick(armQ(), armV());   // no-op when not connected; only INVALID unless Teach IRL drives
   if (!live_)
     actual_ = q_;
   else
@@ -408,7 +414,12 @@ std::array<double, 7> Controller::armV() const {
 
 void Controller::updatePoses() {
   pose_ = kin_.forward(q_);
-  ghostPose_ = kin_.forward(actual_);
+  if (link_.alive()) {
+    arm_[Rail] = q_[Rail];   // no rail feedback over UDP
+    ghostPose_ = kin_.forward(arm_);
+  } else {
+    ghostPose_ = kin_.forward(actual_);
+  }
   dirty_ = false;
   ++revision_;
   emit posesChanged();
@@ -419,7 +430,7 @@ void Controller::startRecording() {
   if (recording_ || !ready_)
     return;
   if (live_ && !link_.alive()) {
-    emit notice(QStringLiteral("Real: connect to the arm first (recording saves the arm's measured motion)."));
+    emit notice(QStringLiteral("Teach IRL: connect to the arm first (recording saves the arm's measured motion)."));
     return;
   }
   closeTake();
@@ -530,7 +541,7 @@ QString Controller::urlToPath(const QUrl &url) const { return url.toLocalFile();
 // ------------------------------------------------------------------ playback
 bool Controller::loadTake(const QString &name) {
   if (live_) {
-    emit notice(QStringLiteral("Preview works in Simulation; on the arm use 2 → 8 → name."));
+    emit notice(QStringLiteral("Preview works with Teach IRL unchecked; on the arm use 2 → 8 → name."));
     return false;
   }
   if (recording_)
