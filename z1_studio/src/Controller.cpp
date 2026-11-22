@@ -22,7 +22,8 @@ constexpr double AMAX[DofCount] = {0.50, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0};
 constexpr double JOG_V[DofCount] = {0.20, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.0};
 constexpr double JOG_A[DofCount] = {0.50, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 10.0};
 constexpr double BRAKE[DofCount] = {2.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0};
-constexpr double RAIL_SOFT = 0.500;      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
+constexpr double RAIL_SOFT = 0.500;
+constexpr double RAIL_CALIB = -0.498;    // where sim_ctrl's calibration homing leaves the carriage      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
 constexpr double FILTER_FC = 3.0;        // Hz, LowlevelState's q/qd low-pass, as in z1_teach_panel
 constexpr int MAX_CATCH_UP = 25;         // ticks replayed after a GUI stall (100 ms)
 
@@ -59,7 +60,12 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
   takesDir_ = findTakesDir();
   refreshTakes();
 
-  connect(&link_, &Z1Link::phaseChanged, this, &Controller::linkChanged);
+  connect(&link_, &Z1Link::phaseChanged, this, [this] {
+    const QString err = link_.takeError();
+    if (!err.isEmpty())
+      emit notice(err);
+    emit linkChanged();
+  });
   timer_.setTimerType(Qt::PreciseTimer);
   timer_.setInterval(4);
   connect(&timer_, &QTimer::timeout, this, &Controller::onTimer);
@@ -154,6 +160,50 @@ void Controller::home() {
     setDofTarget(d, 0.0);
 }
 
+void Controller::backToStart() {
+  if (!live_) {
+    home();
+    return;
+  }
+  if (!link_.alive()) {
+    emit notice(QStringLiteral("Real: connect to the arm first."));
+    return;
+  }
+  link_.release();
+  link_.requestState(proto::ArmFSMState::BACKTOSTART);
+  emit notice(QStringLiteral("Back to start (z1_ctrl)…"));
+  emit linkChanged();
+}
+
+void Controller::calibrate(bool confirmed) {
+  if (playing_ || recording_)
+    return;
+  if (!live_) {
+    target_[Rail] = RAIL_CALIB;
+    braking_[Rail] = false;
+    jog_[Rail] = 0;
+    return;
+  }
+  if (!link_.alive()) {
+    emit notice(QStringLiteral("Real: connect to the arm first."));
+    return;
+  }
+  // libZ1 only enters calibration from PASSIVE (State_Passive::checkChange).
+  const bool passive = link_.armState() == proto::ArmFSMState::PASSIVE;
+  if (!confirmed) {
+    emit confirmCalibration(!passive);
+    return;
+  }
+  link_.release();
+  if (passive)
+    link_.requestState(proto::ArmFSMState::CALIBRATION);
+  else
+    link_.requestState(proto::ArmFSMState::PASSIVE, proto::ArmFSMState::CALIBRATION);
+  target_[Rail] = RAIL_CALIB;   // sim_ctrl homes its carriage on calibration too
+  emit notice(QStringLiteral("Calibration (z1_ctrl)…"));
+  emit linkChanged();
+}
+
 void Controller::setSpeedScale(double s) {
   s = qBound(0.05, s, 1.0);
   if (qFuzzyCompare(s, speedScale_))
@@ -236,6 +286,7 @@ QString Controller::linkStatus() const {
   case P::Request: return QStringLiteral("Requesting joint control (%1)…").arg(arm);
   case P::Tracking: return QStringLiteral("Driving the arm (%1)").arg(arm);
   case P::Holding: return QStringLiteral("Holding (%1)").arg(arm);
+  case P::Command: return QStringLiteral("Requesting a state change (%1)…").arg(arm);
   default: return {};
   }
 }

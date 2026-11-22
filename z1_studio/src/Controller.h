@@ -88,6 +88,13 @@ public:
   Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
   Q_INVOKABLE QVector3D dofAxis(int d) const;    // joint axis, world
   Q_INVOKABLE void home();                       // all joints to 0 (rail stays)
+  // `  key, like z1_ctrl: Simulation homes the model; Real asks the controller for BACKTOSTART.
+  Q_INVOKABLE void backToStart();
+  // =  key: Simulation sends the carriage to its calibration position (− limit, as sim_ctrl does);
+  // Real asks the controller for CALIBRATION, which takes the arm's current pose as zero. libZ1
+  // only accepts it from PASSIVE, so the arm is made PASSIVE first. Needs confirmed = true (the UI
+  // asks first).
+  Q_INVOKABLE void calibrate(bool confirmed = false);
 
   double speedScale() const { return speedScale_; }
   void setSpeedScale(double s);
@@ -146,6 +153,7 @@ signals:
   void playProgress();
   void notice(const QString &text);
   void jogStarted(int dof);
+  void confirmCalibration(bool goesPassive);
 
 private:
   void onTimer();

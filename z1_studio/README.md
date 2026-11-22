@@ -45,7 +45,9 @@ AppImage.
 | Turn a joint | Left-drag the part. Facing you, it turns like a dial under the pointer; edge-on, it follows the pointer. While the button is held, the joint follows at the speed limit. Releasing the button brakes it within ~40 ms (≤ ~1.6° on), in Simulation and Real. Sliders work the same way. |
 | Slide the rail | Left-drag the carriage (or the arm base) |
 | Orbit / pan / zoom | Left-drag empty space or the rail / right-drag / wheel. Double-click empty space resets the view. |
-| Keyboard (optional) | Joint-mode keys of `z1_ctrl k`, hold to move, release to stop: `q`/`a` `w`/`s` `e`/`d` `r`/`f` `t`/`g` `y`/`h` move joints 1–6 (+/−) at 0.5 rad/s; `↓`/`↑` gripper (+/−) at 1 rad/s; `x`/`z` rail (+/−) at 0.2 m/s. Ignored while typing in a text field; losing window focus stops everything. |
+| Keyboard (optional) | Joint-mode keys of `z1_ctrl k`, hold to move, release to stop: `q`/`a` `w`/`s` `e`/`d` `r`/`f` `t`/`g` `y`/`h` move joints 1–6 (+/−) at 0.5 rad/s; `↓`/`↑` gripper (+/−) at 1 rad/s; `x`/`z` rail (+/−) at 0.2 m/s. `` ` `` back to start, `=` calibration (below). Ignored while typing in a text field; losing window focus stops everything. |
+| Back to start (`` ` `` or **Home**) | Simulation: all joints to 0. Real: asks the controller for BACKTOSTART (works from PASSIVE or joint mode) and releases control while it moves. |
+| Calibration (`=`) | Simulation: sends the carriage to its calibration position (−0.498 m, like `sim_ctrl`). Real: asks first, then makes the arm PASSIVE (limp) and requests CALIBRATION, which takes the current pose as zero. `libZ1` only accepts calibration from PASSIVE. `sim_ctrl` also homes its carriage. |
 | Sliders | One per joint in the side panel. Hovering a part, or jogging it with a key, highlights its row. |
 
 The model never moves faster than the speed limits allow, so a recorded take is one the arm can

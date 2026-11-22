@@ -2,6 +2,7 @@
 //   q/a w/s e/d r/f t/g y/h   joints 1-6  + / -   (hold to move, release to stop)
 //   down / up                 gripper     + / -
 //   x / z                     rail        + / -
+//   `                         back to start      =   calibration
 // Application-wide event filter, so it works whatever has focus, except text fields.
 // Key auto-repeat is ignored: a key moves its joint from press to release. Losing window focus
 // stops everything.

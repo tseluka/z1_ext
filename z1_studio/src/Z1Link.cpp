@@ -51,6 +51,15 @@ void Z1Link::release() {
     setPhase(Phase::Holding);
 }
 
+void Z1Link::requestState(ArmFSMState s, ArmFSMState then) {
+  if (phase_ == Phase::Off)
+    return;
+  commandState_ = s;
+  commandNext_ = then;
+  commandSince_.start();
+  setPhase(Phase::Command);
+}
+
 void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &dq) {
   if (phase_ == Phase::Off)
     return;
@@ -60,6 +69,19 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
   }
   if (phase_ == Phase::Request && alive() && state_.state == ArmFSMState::JOINTCTRL)
     setPhase(Phase::Tracking);
+  if (phase_ == Phase::Command && alive() && state_.state == commandState_) {
+    if (commandNext_ != ArmFSMState::INVALID) {
+      commandState_ = commandNext_;
+      commandNext_ = ArmFSMState::INVALID;
+      commandSince_.start();
+    } else {
+      setPhase(Phase::Mirror);   // accepted: the controller runs it on its own
+    }
+  }
+  if (phase_ == Phase::Command && commandSince_.elapsed() > 2000) {
+    error_ = QStringLiteral("The controller didn't enter %1").arg(proto::stateName(commandState_));
+    setPhase(Phase::Mirror);
+  }
 
   proto::SendCmd cmd;
   std::memset(&cmd, 0, sizeof cmd);
@@ -72,6 +94,9 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
   case Phase::Request:
   case Phase::Holding:
     cmd.state = ArmFSMState::JOINTCTRL;
+    break;
+  case Phase::Command:
+    cmd.state = commandState_;
     break;
   case Phase::Tracking:
     cmd.state = ArmFSMState::JOINTCTRL;

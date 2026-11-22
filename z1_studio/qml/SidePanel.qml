@@ -82,8 +82,8 @@ Rectangle {
                 Button {
                     text: "Home (all joints 0)"
                     Layout.leftMargin: 8
-                    enabled: !Studio.playing && (!Studio.live || Studio.controlling)
-                    onClicked: Studio.home()
+                    enabled: !Studio.playing && (!Studio.live || Studio.linkAlive)
+                    onClicked: Studio.backToStart()
                 }
             }
 

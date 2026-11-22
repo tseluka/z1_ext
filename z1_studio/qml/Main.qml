@@ -29,6 +29,35 @@ ApplicationWindow {
     Connections {
         target: Studio
         function onJogStarted(dof) { win.selectedDof = dof }
+        function onConfirmCalibration(goesPassive) { calibDialog.goesPassive = goesPassive; calibDialog.open() }
+    }
+
+    // Real calibration makes z1_ctrl take the arm's current pose as its zero: ask first.
+    Dialog {
+        id: calibDialog
+        property bool goesPassive: false
+        title: "Calibrate the arm?"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: 380
+        contentItem: Label {
+            text: (calibDialog.goesPassive ? "The arm goes limp (PASSIVE) first: support it. " : "")
+                  + "z1_ctrl then takes the arm's current pose as zero. Only do this with the arm in its calibration pose."
+            wrapMode: Text.Wrap
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button { text: "Cancel"; onClicked: calibDialog.close(); Layout.bottomMargin: 12 }
+            Button {
+                text: "Calibrate"
+                palette.button: "#c62828"
+                palette.buttonText: "white"
+                onClicked: { calibDialog.close(); Studio.calibrate(true) }
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 12
+            }
+        }
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 

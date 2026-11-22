@@ -126,9 +126,18 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     return 800;
   } << [r, moved] {
     r->check(moved(Gripper) < -0.4, QString("hold up: gripper %1 rad").arg(moved(Gripper), 0, 'f', 3));
-    r->studio->home();
+    r->holdKey(Qt::Key_Equal, 50);        // calibration: carriage to the - limit
+    r->holdKey(Qt::Key_QuoteLeft, 50);    // back to start: all joints 0
+    return 4500;
+  } << [r] {
+    double maxJ = 0;
+    for (int d = J1; d < DofCount; ++d)
+      maxJ = std::max(maxJ, std::abs(r->studio->dofValue(d)));
+    r->check(maxJ < 1e-6, QString("` homes every joint (max |q| %1)").arg(maxJ, 0, 'g', 3));
+    r->check(std::abs(r->studio->dofValue(Rail) + 0.498) < 1e-6,
+             QString("= sends the carriage to -0.498 m (%1)").arg(r->studio->dofValue(Rail), 0, 'f', 4));
     r->studio->setDofTarget(Rail, 0.0);
-    return 2500;
+    return 3000;
   };
 
   // Release stop: whip the upper arm far, let go after 150 ms; the joint must stop right there.
@@ -235,11 +244,20 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       const double armGap = r->studio->dofActual(J2) - r->studio->dofValue(J2);
       r->check(std::abs(cmdAfter) < 0.035, QString("live: command stops on release (%1 rad after)").arg(cmdAfter, 0, 'f', 4));
       r->check(std::abs(armGap) < 0.03, QString("live: arm settles at it (gap %1 rad)").arg(armGap, 0, 'f', 4));
-      r->studio->home();
-      return 4000;
+      r->holdKey(Qt::Key_QuoteLeft, 50);   // back to start, done by the controller
+      return 6000;
     } << [r] {
-      r->check(std::abs(r->studio->dofActual(J2)) < 0.05,
-               QString("arm homed (J2 arm %1, cmd %2, target %3)").arg(r->studio->dofActual(J2), 0, 'f', 3).arg(r->studio->dofValue(J2), 0, 'f', 3).arg(r->studio->dofTarget(J2), 0, 'f', 3));
+      QString qs;
+      for (int d = J1; d <= J6; ++d)
+        qs += QString::number(r->studio->dofActual(d), 'f', 3) + " ";
+      r->check(r->studio->linkStatus().contains("JOINTCTRL") && std::abs(r->studio->dofActual(J2)) < 0.1,
+               "live: ` -> controller back to start, back in JOINTCTRL (q " + qs.trimmed() + ")");
+      r->check(!r->studio->controlling(), "live: control released for the controller's move");
+      r->studio->calibrate(true);          // what the confirm dialog does after =: PASSIVE, then CALIBRATION
+      return 2500;
+    } << [r] {
+      r->check(r->studio->linkStatus().contains("CALIBRATION") || r->studio->linkStatus().contains("PASSIVE"),
+               "live: = -> controller PASSIVE then CALIBRATION (" + r->studio->linkStatus() + ")");
       r->studio->releaseControl();
       r->studio->disconnectLink();
       std::printf("%d failed\n", r->fails);
