@@ -1,0 +1,184 @@
+// The app's model, exposed to QML as the `Studio` singleton.
+//
+// One 4 ms tick (the arm controller's rate) drives everything:
+//   - the motion limiter moves the commanded pose toward the target the user drags,
+//     never faster than the per-joint speed / acceleration limits (scaled by speedScale);
+//   - teach mode: the commanded pose is the robot; recording samples it every tick;
+//   - live mode: the arm's state (Z1Link) is shown as a ghost; while control is taken the
+//     commanded pose is streamed to z1_ctrl / sim_ctrl, otherwise the command follows the arm
+//     so taking control never jumps; recording samples the arm's real state;
+//   - playback of a saved take (teach mode only) overrides the command row by row.
+#pragma once
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QQuaternion>
+#include <QStringList>
+#include <QTimer>
+#include <QVector3D>
+#include <QVector>
+
+#include <array>
+
+#include "Kinematics.h"
+#include "TrajFile.h"
+#include "Z1Link.h"
+
+namespace z1 {
+
+class Controller : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool ready READ ready CONSTANT)
+  Q_PROPERTY(QString loadError READ loadError CONSTANT)
+  Q_PROPERTY(int linkCount READ linkCount CONSTANT)
+  Q_PROPERTY(int dofCount READ dofCount CONSTANT)
+  Q_PROPERTY(int revision READ revision NOTIFY posesChanged)
+  Q_PROPERTY(double speedScale READ speedScale WRITE setSpeedScale NOTIFY speedScaleChanged)
+  Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
+  // live link
+  Q_PROPERTY(QString linkHost READ linkHost NOTIFY linkChanged)
+  Q_PROPERTY(bool linkOpen READ linkOpen NOTIFY linkChanged)
+  Q_PROPERTY(bool linkAlive READ linkAlive NOTIFY linkChanged)
+  Q_PROPERTY(bool controlling READ controlling NOTIFY linkChanged)
+  Q_PROPERTY(QString linkStatus READ linkStatus NOTIFY linkChanged)
+  // recording
+  Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+  Q_PROPERTY(int recordRows READ recordRows NOTIFY recordProgress)
+  Q_PROPERTY(bool hasPendingTake READ hasPendingTake NOTIFY recordingChanged)
+  Q_PROPERTY(QString takesDir READ takesDir WRITE setTakesDir NOTIFY takesChanged)
+  Q_PROPERTY(QStringList takes READ takes NOTIFY takesChanged)
+  // playback
+  Q_PROPERTY(QString loadedTake READ loadedTake NOTIFY playbackChanged)
+  Q_PROPERTY(bool playing READ playing NOTIFY playbackChanged)
+  Q_PROPERTY(double playDuration READ playDuration NOTIFY playbackChanged)
+  Q_PROPERTY(double playPosition READ playPosition NOTIFY playProgress)
+
+public:
+  explicit Controller(const QString &assetsDir, QObject *parent = nullptr);
+
+  bool ready() const { return ready_; }
+  QString loadError() const { return loadError_; }
+  int linkCount() const { return kin_.links().size(); }
+  int dofCount() const { return DofCount; }
+  int revision() const { return revision_; }
+
+  // --- model / poses (URDF world frame, metres) ---
+  Q_INVOKABLE QString linkMesh(int link) const;
+  Q_INVOKABLE QString linkName(int link) const;
+  Q_INVOKABLE int linkDof(int link) const { return kin_.dofForLink(link); }
+  Q_INVOKABLE QVector3D linkPosition(int link, bool ghost = false) const;
+  Q_INVOKABLE QQuaternion linkRotation(int link, bool ghost = false) const;
+
+  // --- degrees of freedom: 0 rail (m), 1..6 joints (rad), 7 gripper (rad) ---
+  Q_INVOKABLE QString dofName(int d) const { return Kinematics::dofName(d); }
+  Q_INVOKABLE bool dofPrismatic(int d) const { return kin_.dofJoint(d).prismatic(); }
+  Q_INVOKABLE double dofMin(int d) const;
+  Q_INVOKABLE double dofMax(int d) const;
+  Q_INVOKABLE double dofValue(int d) const { return q_.value(d); }        // commanded
+  Q_INVOKABLE double dofTarget(int d) const { return target_.value(d); }
+  Q_INVOKABLE double dofActual(int d) const { return actual_.value(d); }
+  Q_INVOKABLE void setDofTarget(int d, double v);
+  Q_INVOKABLE void nudgeDof(int d, double delta) { setDofTarget(d, target_.value(d) + delta); }
+  Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
+  Q_INVOKABLE QVector3D dofAxis(int d) const;    // joint axis, world
+  Q_INVOKABLE void home();                       // all joints to 0 (rail stays)
+
+  double speedScale() const { return speedScale_; }
+  void setSpeedScale(double s);
+  bool live() const { return live_; }
+  void setLive(bool on);
+
+  // --- live link ---
+  Q_INVOKABLE bool connectLink(const QString &host);
+  Q_INVOKABLE void disconnectLink();
+  Q_INVOKABLE void takeControl();
+  Q_INVOKABLE void releaseControl();
+  QString linkHost() const { return link_.host(); }
+  bool linkOpen() const { return link_.phase() != Z1Link::Phase::Off; }
+  bool linkAlive() const { return link_.alive(); }
+  bool controlling() const;
+  QString linkStatus() const;
+
+  // --- recording ---
+  Q_INVOKABLE void startRecording();
+  Q_INVOKABLE void stopRecording();   // keeps the take pending until saved or discarded
+  // "" on success, "exists" if the name is taken and !overwrite, else an error message.
+  Q_INVOKABLE QString saveTake(const QString &name, bool overwrite);
+  Q_INVOKABLE void discardTake();
+  Q_INVOKABLE double pendingSeconds() const { return pending_.seconds(); }
+  Q_INVOKABLE bool validTakeName(const QString &n) const { return trajfile::validName(n); }
+  bool recording() const { return recording_; }
+  int recordRows() const { return rec_.arm.size(); }
+  bool hasPendingTake() const { return !pending_.arm.isEmpty(); }
+  QString takesDir() const { return takesDir_; }
+  void setTakesDir(const QString &dir) { useTakesDir(dir, true); }
+  void useTakesDir(const QString &dir, bool remember);
+  QStringList takes() const { return takes_; }
+  Q_INVOKABLE void refreshTakes();
+  Q_INVOKABLE QString urlToPath(const QUrl &url) const;
+
+  // --- playback (teach mode) ---
+  Q_INVOKABLE bool loadTake(const QString &name);
+  Q_INVOKABLE void closeTake();
+  Q_INVOKABLE void play();
+  Q_INVOKABLE void pause();
+  Q_INVOKABLE void seek(double seconds);
+  QString loadedTake() const { return loadedName_; }
+  bool playing() const { return playing_; }
+  double playDuration() const { return play_.seconds(); }
+  double playPosition() const { return playIndex_ * DT; }
+
+signals:
+  void posesChanged();
+  void speedScaleChanged();
+  void liveChanged();
+  void linkChanged();
+  void recordingChanged();
+  void recordProgress();
+  void takesChanged();
+  void playbackChanged();
+  void playProgress();
+  void notice(const QString &text);
+
+private:
+  void onTimer();
+  void step();                 // one 4 ms tick
+  void applyPlayRow(int i);
+  void sampleRecording();
+  void updatePoses();
+  double clampDof(int d, double v) const;
+  std::array<double, 7> armQ() const;
+  std::array<double, 7> armV() const;
+
+  Kinematics kin_;
+  bool ready_ = false;
+  QString loadError_;
+
+  QVector<double> target_, q_, v_, actual_;
+  QVector<QMatrix4x4> pose_, ghostPose_;
+  int revision_ = 0;
+  bool dirty_ = true;
+  double speedScale_ = 0.5;
+  bool live_ = false;
+
+  QTimer timer_;
+  QElapsedTimer clock_;
+  qint64 steps_ = 0;
+
+  Z1Link link_;
+  bool lastAlive_ = false;
+
+  bool recording_ = false;
+  Take rec_, pending_;
+  std::array<double, 7> qf_{}, dqf_{};
+  bool haveFilter_ = false;
+  QString takesDir_;
+  QStringList takes_;
+
+  Take play_;
+  QString loadedName_;
+  bool playing_ = false;
+  int playIndex_ = 0;
+};
+
+}  // namespace z1

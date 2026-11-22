@@ -1,0 +1,66 @@
+// UDP link to z1_ctrl (real arm) or sim_ctrl (Gazebo), speaking the SDK protocol (Z1Protocol.h).
+// The controller must run in SDK mode: `./z1_ctrl` / `./sim_ctrl` without the `k` argument.
+//
+// Life cycle driven by the Controller once per 4 ms tick:
+//   Mirror   : sends INVALID (no state change requested) and only reads the arm state.
+//   Request  : sends JOINTCTRL until the controller reports JOINTCTRL.
+//   Tracking : JOINTCTRL + track, jointCmd = commanded q / dq (the controller keeps its own gains).
+//   Holding  : JOINTCTRL without track: the arm holds where it is.
+// No state for WATCHDOG_MS drops back to Mirror; control must be taken again explicitly.
+#pragma once
+
+#include <QElapsedTimer>
+#include <QHostAddress>
+#include <QObject>
+#include <QUdpSocket>
+
+#include <array>
+
+#include "Z1Protocol.h"
+
+namespace z1 {
+
+class Z1Link : public QObject {
+  Q_OBJECT
+public:
+  enum class Phase { Off, Mirror, Request, Tracking, Holding };
+  static constexpr int WATCHDOG_MS = 100;
+
+  explicit Z1Link(QObject *parent = nullptr);
+
+  bool open(const QString &host, QString *error);
+  void close();
+
+  // Arm joints 1..6 + gripper, rad / rad/s. Only sent while tracking.
+  void tick(const std::array<double, 7> &q, const std::array<double, 7> &dq);
+
+  void takeControl();      // Mirror/Holding -> Request -> Tracking
+  void release();          // Tracking -> Holding
+
+  Phase phase() const { return phase_; }
+  bool alive() const;                       // state received within WATCHDOG_MS
+  bool hasState() const { return haveState_; }
+  proto::ArmFSMState armState() const { return state_.state; }
+  std::array<double, 7> q() const;
+  std::array<double, 7> dq() const;
+  QString host() const { return host_.toString(); }
+  QString lastError() const { return error_; }
+
+signals:
+  void phaseChanged();
+  void stateReceived();
+
+private:
+  void onReadyRead();
+  void setPhase(Phase p);
+
+  QUdpSocket sock_;
+  QHostAddress host_;
+  Phase phase_ = Phase::Off;
+  proto::RecvState state_{};
+  bool haveState_ = false;
+  QElapsedTimer lastRecv_;
+  QString error_;
+};
+
+}  // namespace z1

@@ -1,0 +1,179 @@
+// UI self-test (Z1_STUDIO_UITEST=<dir>): drives the real window with synthetic mouse events
+// (drag J2, J4, the carriage; record, save, reload, play) and prints the resulting joint values.
+// Takes are written to <dir>; screenshots go there too. Exit code = number of failed checks.
+#include "UiSelfTest.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QMouseEvent>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QVariant>
+#include <QtMath>
+
+#include <cstdio>
+#include <functional>
+#include <memory>
+
+#include "Controller.h"
+
+namespace z1 {
+namespace {
+struct Runner {
+  QQuickWindow *win;
+  QQuickItem *view;
+  Controller *studio;
+  QString dir;
+  int fails = 0;
+  QList<std::function<int()>> steps;   // each returns ms to wait before the next
+
+  QPointF linkPoint(const char *link, const char *child, double t) {
+    int a = -1, b = -1;
+    for (int i = 0; i < studio->linkCount(); ++i) {
+      if (studio->linkName(i) == QLatin1String(link)) a = i;
+      if (studio->linkName(i) == QLatin1String(child)) b = i;
+    }
+    QVariant ret;
+    QMetaObject::invokeMethod(view, "linkScreenPoint", Q_RETURN_ARG(QVariant, ret),
+                              Q_ARG(QVariant, a), Q_ARG(QVariant, b), Q_ARG(QVariant, t));
+    return ret.toPointF();
+  }
+  void mouse(QEvent::Type type, QPointF p, Qt::MouseButtons buttons) {
+    QMouseEvent e(type, p, win->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(win, &e);
+  }
+  // press at p, move in 20 steps by delta, release
+  void drag(QPointF p, QPointF delta) {
+    mouse(QEvent::MouseMove, p, Qt::NoButton);
+    mouse(QEvent::MouseButtonPress, p, Qt::LeftButton);
+    for (int i = 1; i <= 20; ++i)
+      mouse(QEvent::MouseMove, p + delta * (i / 20.0), Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, p + delta, Qt::NoButton);
+  }
+  void check(bool ok, const QString &what) {
+    std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
+    std::fflush(stdout);
+    fails += !ok;
+  }
+  void shot(const QString &name) { win->grabWindow().save(QDir(dir).filePath(name)); }
+};
+}  // namespace
+
+void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) {
+  auto r = std::make_shared<Runner>();
+  r->win = win;
+  r->view = win->findChild<QQuickItem *>("robotView");
+  r->studio = studio;
+  r->dir = dir;
+  QDir().mkpath(dir);
+  studio->useTakesDir(dir, false);   // don't touch the user's saved folder
+  studio->setSpeedScale(1.0);
+  auto before = std::make_shared<QVector<double>>();
+  auto snap = [r, before] {
+    before->clear();
+    for (int d = 0; d < DofCount; ++d) before->append(r->studio->dofValue(d));
+  };
+  auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
+
+  r->steps << [r, snap] {   // J2: grab the upper arm and pull it up
+    snap();
+    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));
+    return 1500;
+  } << [r, moved, snap] {
+    r->check(std::abs(moved(J2)) > 0.2, QString("drag upper arm moves J2 (%1 rad)").arg(moved(J2), 0, 'f', 3));
+    r->check(std::abs(moved(J1)) < 1e-6 && std::abs(moved(J3)) < 1e-6, "only J2 moved");
+    r->shot("ui_1_j2.png");
+    snap();
+    r->drag(r->linkPoint("link04", "link05", 0.5), QPointF(0, 90));   // wrist pitch
+    return 1500;
+  } << [r, moved, snap] {
+    r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
+    snap();
+    r->drag(r->linkPoint("carriage", "link00", 0.0), QPointF(160, 0));
+    return 3500;
+  } << [r, moved, snap] {
+    r->check(std::abs(moved(Rail)) > 0.05, QString("drag carriage moves the rail (%1 m)").arg(moved(Rail), 0, 'f', 3));
+    r->shot("ui_2_moved.png");
+    // record: start, drag J2 back down, stop
+    r->studio->startRecording();
+    snap();
+    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, 120));
+    return 2000;
+  } << [r] {
+    r->studio->stopRecording();
+    r->check(r->studio->hasPendingTake(), QString("recorded %1 s").arg(r->studio->pendingSeconds(), 0, 'f', 2));
+    const QString err = r->studio->saveTake("uitest", true);
+    r->check(err.isEmpty(), "saved Traj_uitest.csv " + err);
+    r->check(r->studio->takes().contains("uitest"), "take listed");
+    r->check(r->studio->loadTake("uitest"), "take loads");
+    r->studio->play();
+    return 600;
+  } << [r] {
+    r->check(r->studio->playing() && r->studio->playPosition() > 0.2,
+             QString("playing (%1 s)").arg(r->studio->playPosition(), 0, 'f', 2));
+    r->shot("ui_3_play.png");
+    return 2500;
+  } << [r] {
+    r->check(!r->studio->playing(), "playback finished");
+    std::printf("%d failed\n", r->fails);
+    QCoreApplication::exit(r->fails);
+    return 0;
+  };
+
+  // Live mode against z1_ctrl / sim_ctrl (Z1_STUDIO_UITEST_LIVE=<ip>): replaces the offline end.
+  const QString liveHost = qEnvironmentVariable("Z1_STUDIO_UITEST_LIVE");
+  if (!liveHost.isEmpty()) {
+    r->steps.removeLast();
+    r->steps << [r, liveHost] {
+      r->studio->closeTake();
+      r->studio->setLive(true);
+      r->check(r->studio->connectLink(liveHost), "link opened to " + liveHost);
+      return 1500;
+    } << [r, snap] {
+      r->check(r->studio->linkAlive(), "arm state received: " + r->studio->linkStatus());
+      snap();
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));   // not ours yet
+      return 800;
+    } << [r, moved] {
+      r->check(std::abs(moved(J2)) < 0.02, "dragging before Take control doesn't move the arm");
+      r->studio->takeControl();
+      return 800;
+    } << [r, snap] {
+      r->check(r->studio->controlling(), "control taken: " + r->studio->linkStatus());
+      snap();
+      r->studio->startRecording();
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));
+      return 3000;
+    } << [r, moved] {
+      r->studio->stopRecording();
+      const double armMoved = r->studio->dofActual(J2) - r->studio->dofValue(J2);
+      r->check(std::abs(moved(J2)) > 0.2, QString("command J2 moved %1 rad").arg(moved(J2), 0, 'f', 3));
+      r->check(std::abs(armMoved) < 0.05, QString("arm follows (|arm - cmd| = %1 rad)").arg(std::abs(armMoved), 0, 'f', 3));
+      r->check(r->studio->hasPendingTake(), QString("live take recorded (%1 s)").arg(r->studio->pendingSeconds(), 0, 'f', 2));
+      r->check(r->studio->saveTake("uitest_live", true).isEmpty(), "live take saved");
+      r->shot("ui_4_live.png");
+      r->studio->home();
+      return 4000;
+    } << [r] {
+      r->check(std::abs(r->studio->dofActual(J2)) < 0.05,
+               QString("arm homed (J2 arm %1, cmd %2, target %3)").arg(r->studio->dofActual(J2), 0, 'f', 3).arg(r->studio->dofValue(J2), 0, 'f', 3).arg(r->studio->dofTarget(J2), 0, 'f', 3));
+      r->studio->releaseControl();
+      r->studio->disconnectLink();
+      std::printf("%d failed\n", r->fails);
+      QCoreApplication::exit(r->fails);
+      return 0;
+    };
+  }
+
+  auto next = std::make_shared<std::function<void()>>();
+  *next = [r, next] {
+    if (r->steps.isEmpty()) return;
+    const int wait = r->steps.takeFirst()();
+    QTimer::singleShot(wait, *next);
+  };
+  QTimer::singleShot(2500, *next);
+}
+
+}  // namespace z1
