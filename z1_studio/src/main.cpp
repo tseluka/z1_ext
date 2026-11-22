@@ -9,6 +9,7 @@
 #include <QTimer>
 
 #include "Controller.h"
+#include "KeyJog.h"
 #include "UiSelfTest.h"
 
 namespace {
@@ -34,6 +35,7 @@ int main(int argc, char *argv[]) {
 
   z1::Controller studio(findAssets());
   qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Studio", &studio);
+  z1::KeyJog keyJog(&studio);
 
   QQmlApplicationEngine engine;
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,

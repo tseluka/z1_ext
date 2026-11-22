@@ -25,27 +25,11 @@ ApplicationWindow {
 
     property int selectedDof: 1
 
-    // ---------------------------------------------------------------- keyboard (optional)
-    // 1-6 joints, G gripper, R rail; ←/→ (or A/D) move the selected one; Shift = 5x.
-    function selectDof(d) { selectedDof = d }
-    function nudge(sign, big) {
-        const step = Studio.dofPrismatic(selectedDof) ? 0.002 : Math.PI / 180
-        Studio.nudgeDof(selectedDof, sign * step * (big ? 5 : 1))
+    // Keyboard jog (q/a … y/h, ↓/↑, x/z) is handled in C++ (src/KeyJog.cpp); show which joint moves.
+    Connections {
+        target: Studio
+        function onJogStarted(dof) { win.selectedDof = dof }
     }
-    Shortcut { sequences: ["1"]; onActivated: selectDof(1) }
-    Shortcut { sequences: ["2"]; onActivated: selectDof(2) }
-    Shortcut { sequences: ["3"]; onActivated: selectDof(3) }
-    Shortcut { sequences: ["4"]; onActivated: selectDof(4) }
-    Shortcut { sequences: ["5"]; onActivated: selectDof(5) }
-    Shortcut { sequences: ["6"]; onActivated: selectDof(6) }
-    Shortcut { sequences: ["G"]; onActivated: selectDof(7) }
-    Shortcut { sequences: ["R"]; onActivated: selectDof(0) }
-    Shortcut { sequences: ["Right", "D"]; autoRepeat: true; onActivated: nudge(1, false) }
-    Shortcut { sequences: ["Left", "A"]; autoRepeat: true; onActivated: nudge(-1, false) }
-    Shortcut { sequences: ["Shift+Right", "Shift+D"]; autoRepeat: true; onActivated: nudge(1, true) }
-    Shortcut { sequences: ["Shift+Left", "Shift+A"]; autoRepeat: true; onActivated: nudge(-1, true) }
-    Shortcut { sequences: ["Up", "W"]; onActivated: selectDof(selectedDof <= 0 ? 7 : selectedDof - 1) }
-    Shortcut { sequences: ["Down", "S"]; onActivated: selectDof(selectedDof >= 7 ? 0 : selectedDof + 1) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     RowLayout {
@@ -71,14 +55,6 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     color: "#ff8a80"
                     text: "Could not load the model:\n" + Studio.loadError
-                }
-                Label {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.margins: 10
-                    color: "#6b7280"
-                    font.pixelSize: 11
-                    text: "Drag a part to move its joint · drag empty space to orbit · right-drag to pan · wheel to zoom · double-click to reset view\nKeys: 1–6 / G / R select · ←/→ move (Shift faster)"
                 }
                 Rectangle {
                     visible: Studio.recording
@@ -143,7 +119,7 @@ ApplicationWindow {
                     anchors.leftMargin: 12
                     color: "#d6dae2"
                     font.pixelSize: 12
-                    text: "Ready"
+                    text: ""
                 }
                 Timer { id: noticeTimer; interval: 8000; onTriggered: notice.text = "" }
                 Connections {

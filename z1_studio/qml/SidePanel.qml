@@ -60,15 +60,6 @@ Rectangle {
                         }
                     }
                 }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: "#8a93a3"
-                    font.pixelSize: 11
-                    text: Studio.live
-                        ? "Drives z1_ctrl / sim_ctrl over UDP (port 8071). Start the controller without `k` (SDK mode). The blue ghost is the arm's measured pose."
-                        : "The model is the robot: drag parts to pose it, record, and replay the file on the arm with 2 → 8 → name."
-                }
             }
 
             // ------------------------------------------------ live link
@@ -119,13 +110,6 @@ Rectangle {
                         Layout.fillWidth: true
                         onClicked: Studio.releaseControl()
                     }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: "#8a93a3"
-                    font.pixelSize: 11
-                    text: "The rail has no UDP channel yet: in live mode it moves on screen and is recorded, but isn't sent."
                 }
             }
 
@@ -202,12 +186,6 @@ Rectangle {
                         font.family: "monospace"
                         text: (Studio.recordRows / 250).toFixed(2) + " s"
                     }
-                }
-                Label {
-                    visible: Studio.recording
-                    color: "#8a93a3"
-                    font.pixelSize: 11
-                    text: Studio.live ? "Recording the arm's measured joints." : "Recording the model. Drag the parts now."
                 }
             }
 

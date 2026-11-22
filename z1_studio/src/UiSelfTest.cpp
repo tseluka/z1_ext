@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -57,6 +58,20 @@ struct Runner {
         onRelease();
     });
   }
+  void key(QEvent::Type type, int k, bool autoRepeat = false) {
+    QKeyEvent e(type, k, Qt::NoModifier, QString(), autoRepeat);
+    QCoreApplication::sendEvent(win, &e);
+  }
+  // hold a key for ms, with auto-repeat press/release pairs every 30 ms like a real keyboard
+  void holdKey(int k, int ms) {
+    key(QEvent::KeyPress, k);
+    for (int t = 30; t < ms; t += 30)
+      QTimer::singleShot(t, win, [this, k] {
+        key(QEvent::KeyRelease, k, true);
+        key(QEvent::KeyPress, k, true);
+      });
+    QTimer::singleShot(ms, win, [this, k] { key(QEvent::KeyRelease, k); });
+  }
   void check(bool ok, const QString &what) {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
     std::fflush(stdout);
@@ -81,6 +96,40 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     for (int d = 0; d < DofCount; ++d) before->append(r->studio->dofValue(d));
   };
   auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
+
+  // Keyboard jog (z1_ctrl joint-mode keys): 0.5 rad/s while held, stop on release.
+  auto keyAt = std::make_shared<double>(0);
+  r->steps << [r, snap] {
+    snap();
+    r->holdKey(Qt::Key_Q, 1000);
+    return 1000 + 5;
+  } << [r, moved, keyAt] {
+    *keyAt = r->studio->dofValue(J1);
+    r->check(moved(J1) > 0.42 && moved(J1) < 0.52, QString("hold q 1 s: J1 +%1 rad (z1_ctrl: 0.5 rad/s)").arg(moved(J1), 0, 'f', 3));
+    r->check(std::abs(moved(J2)) < 1e-9, "q moves only J1");
+    return 300;
+  } << [r, keyAt, snap] {
+    r->check(std::abs(r->studio->dofValue(J1) - *keyAt) < 0.01,
+             QString("J1 stops on key release (%1 rad after)").arg(r->studio->dofValue(J1) - *keyAt, 0, 'f', 4));
+    snap();
+    r->holdKey(Qt::Key_A, 1000);
+    return 1300;
+  } << [r, moved, snap] {
+    r->check(moved(J1) < -0.42, QString("hold a: J1 %1 rad").arg(moved(J1), 0, 'f', 3));
+    snap();
+    r->holdKey(Qt::Key_X, 1000);
+    return 1500;
+  } << [r, moved, snap] {
+    r->check(moved(Rail) > 0.1 && moved(Rail) < 0.2, QString("hold x: rail +%1 m (0.2 m/s, 0.5 m/s²)").arg(moved(Rail), 0, 'f', 3));
+    snap();
+    r->holdKey(Qt::Key_Up, 500);
+    return 800;
+  } << [r, moved] {
+    r->check(moved(Gripper) < -0.4, QString("hold up: gripper %1 rad").arg(moved(Gripper), 0, 'f', 3));
+    r->studio->home();
+    r->studio->setDofTarget(Rail, 0.0);
+    return 2500;
+  };
 
   // Release stop: whip the upper arm far, let go after 150 ms; the joint must stop right there.
   auto atRelease = std::make_shared<double>(0);

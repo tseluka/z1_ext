@@ -15,6 +15,7 @@ qt_add_executable(z1_studio WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/Controller.cpp src/Controller.h
     src/Kinematics.cpp src/Kinematics.h
+    src/KeyJog.cpp src/KeyJog.h
     src/TrajFile.cpp src/TrajFile.h
     src/UiSelfTest.cpp src/UiSelfTest.h
     src/Z1Link.cpp src/Z1Link.h

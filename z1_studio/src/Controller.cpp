@@ -17,6 +17,10 @@ namespace {
 constexpr double VMAX[DofCount] = {0.20, 1.5, 1.5, 1.5, 2.0, 2.0, 2.5, 3.0};
 constexpr double AMAX[DofCount] = {0.50, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0};
 // Deceleration when a drag is released: from 1.5 rad/s the joint stops in ~40 ms, ~1.6° on.
+// Keyboard jog, measured on `sim_ctrl k` joint mode (z1_ctrl: ValueAction("q", "a", 0.5)):
+// 0.5 rad/s per joint, reached in ~0.1 s; gripper (down/up) 1 rad/s; rail RailTeleop's profile.
+constexpr double JOG_V[DofCount] = {0.20, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.0};
+constexpr double JOG_A[DofCount] = {0.50, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 10.0};
 constexpr double BRAKE[DofCount] = {2.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0};
 constexpr double RAIL_SOFT = 0.500;      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
 constexpr double FILTER_FC = 3.0;        // Hz, LowlevelState's q/qd low-pass, as in z1_teach_panel
@@ -117,6 +121,24 @@ void Controller::stopDof(int d) {
   const double v = v_[d];
   target_[d] = clampDof(d, q_[d] + v * std::abs(v) / (2.0 * BRAKE[d]));
   braking_[d] = v != 0.0;
+}
+
+void Controller::jog(int d, int dir) {
+  if (d < 0 || d >= DofCount)
+    return;
+  dir = dir > 0 ? 1 : dir < 0 ? -1 : 0;
+  if (dir == jog_[d])
+    return;
+  if (dir == 0) {
+    jog_[d] = 0;
+    stopDof(d);
+    return;
+  }
+  if (playing_ || (live_ && d != Rail && !controlling()))
+    return;
+  jog_[d] = dir;
+  braking_[d] = false;
+  emit jogStarted(d);
 }
 
 QVector3D Controller::dofPivot(int d) const {
@@ -267,11 +289,22 @@ void Controller::step() {
     const bool follow = live_ && !controlling();
     for (int d = 0; d < DofCount; ++d) {
       if (follow && d != Rail) {
+        jog_[d] = 0;
         // Not driving: mirror the arm so taking control starts from where it is.
         if (alive) {
           q_[d] = target_[d] = actual_[d];
           v_[d] = 0;
         }
+        continue;
+      }
+      if (jog_[d]) {
+        // held key: ramp to the jog speed, stop at the joint limit
+        const double dv = JOG_A[d] * DT;
+        const double v = qBound(v_[d] - dv, jog_[d] * JOG_V[d], v_[d] + dv);
+        const double nq = clampDof(d, q_[d] + v * DT);
+        v_[d] = nq == q_[d] + v * DT ? v : 0.0;
+        q_[d] = target_[d] = nq;
+        dirty_ = true;
         continue;
       }
       const double e = target_[d] - q_[d];
@@ -491,6 +524,8 @@ void Controller::play() {
     return;
   if (playIndex_ >= play_.arm.size() - 1)
     playIndex_ = 0;
+  for (int &j : jog_)
+    j = 0;
   playing_ = true;
   emit playbackChanged();
 }

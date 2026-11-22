@@ -83,6 +83,8 @@ public:
   Q_INVOKABLE void dragDofTo(int d, double v);
   // ... and on release brakes hard (BRAKE), so it stops where it was let go.
   Q_INVOKABLE void stopDof(int d);
+  // Keyboard jog, like joint mode in `z1_ctrl k`: dir -1 / 0 / +1 while a key is held.
+  Q_INVOKABLE void jog(int d, int dir);
   Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
   Q_INVOKABLE QVector3D dofAxis(int d) const;    // joint axis, world
   Q_INVOKABLE void home();                       // all joints to 0 (rail stays)
@@ -143,6 +145,7 @@ signals:
   void playbackChanged();
   void playProgress();
   void notice(const QString &text);
+  void jogStarted(int dof);
 
 private:
   void onTimer();
@@ -160,6 +163,7 @@ private:
 
   QVector<double> target_, q_, v_, actual_;
   bool braking_[DofCount] = {};
+  int jog_[DofCount] = {};
   QVector<QMatrix4x4> pose_, ghostPose_;
   int revision_ = 0;
   bool dirty_ = true;
