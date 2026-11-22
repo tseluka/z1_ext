@@ -79,6 +79,10 @@ public:
   Q_INVOKABLE double dofActual(int d) const { return actual_.value(d); }
   Q_INVOKABLE void setDofTarget(int d, double v);
   Q_INVOKABLE void nudgeDof(int d, double delta) { setDofTarget(d, target_.value(d) + delta); }
+  // Mouse / slider drags: the joint follows the pointer at the speed limit while held ...
+  Q_INVOKABLE void dragDofTo(int d, double v);
+  // ... and on release brakes hard (BRAKE), so it stops where it was let go.
+  Q_INVOKABLE void stopDof(int d);
   Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
   Q_INVOKABLE QVector3D dofAxis(int d) const;    // joint axis, world
   Q_INVOKABLE void home();                       // all joints to 0 (rail stays)
@@ -155,6 +159,7 @@ private:
   QString loadError_;
 
   QVector<double> target_, q_, v_, actual_;
+  bool braking_[DofCount] = {};
   QVector<QMatrix4x4> pose_, ghostPose_;
   int revision_ = 0;
   bool dirty_ = true;

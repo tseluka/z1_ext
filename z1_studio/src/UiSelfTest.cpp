@@ -44,13 +44,18 @@ struct Runner {
                   buttons, Qt::NoModifier);
     QCoreApplication::sendEvent(win, &e);
   }
-  // press at p, move in 20 steps by delta, release
-  void drag(QPointF p, QPointF delta) {
+  // press at p, move in 20 steps by delta, hold the button for holdMs, release
+  // (onRelease runs right after the release, e.g. to note where the joint was let go)
+  void drag(QPointF p, QPointF delta, int holdMs, std::function<void()> onRelease = {}) {
     mouse(QEvent::MouseMove, p, Qt::NoButton);
     mouse(QEvent::MouseButtonPress, p, Qt::LeftButton);
     for (int i = 1; i <= 20; ++i)
       mouse(QEvent::MouseMove, p + delta * (i / 20.0), Qt::LeftButton);
-    mouse(QEvent::MouseButtonRelease, p + delta, Qt::NoButton);
+    QTimer::singleShot(holdMs, win, [this, p, delta, onRelease] {
+      mouse(QEvent::MouseButtonRelease, p + delta, Qt::NoButton);
+      if (onRelease)
+        onRelease();
+    });
   }
   void check(bool ok, const QString &what) {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
@@ -77,29 +82,45 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
   };
   auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
 
+  // Release stop: whip the upper arm far, let go after 150 ms; the joint must stop right there.
+  auto atRelease = std::make_shared<double>(0);
+  r->steps << [r, snap, atRelease] {
+    snap();
+    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -250), 150,
+            [r, atRelease] { *atRelease = r->studio->dofValue(J2); });
+    return 500;
+  } << [r, moved, atRelease] {
+    const double during = *atRelease - (r->studio->dofValue(J2) - moved(J2));
+    const double after = r->studio->dofValue(J2) - *atRelease;
+    r->check(std::abs(during) > 0.05, QString("joint moves while held (%1 rad)").arg(during, 0, 'f', 3));
+    r->check(std::abs(after) < 0.035, QString("stops on release (%1 rad after)").arg(after, 0, 'f', 4));
+    r->check(std::abs(r->studio->dofTarget(J2) - r->studio->dofValue(J2)) < 1e-6,
+             "at rest at the brake point");
+    return 100;
+  };
   r->steps << [r, snap] {   // J2: grab the upper arm and pull it up
     snap();
-    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));
+    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 1100);
     return 1500;
   } << [r, moved, snap] {
     r->check(std::abs(moved(J2)) > 0.2, QString("drag upper arm moves J2 (%1 rad)").arg(moved(J2), 0, 'f', 3));
     r->check(std::abs(moved(J1)) < 1e-6 && std::abs(moved(J3)) < 1e-6, "only J2 moved");
     r->shot("ui_1_j2.png");
     snap();
-    r->drag(r->linkPoint("link04", "link05", 0.5), QPointF(0, 90));   // wrist pitch
+    r->drag(r->linkPoint("link04", "link05", 0.5), QPointF(0, 90), 1100);   // wrist pitch
     return 1500;
   } << [r, moved, snap] {
     r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
     snap();
-    r->drag(r->linkPoint("carriage", "link00", 0.0), QPointF(160, 0));
-    return 3500;
+    r->drag(r->linkPoint("carriage", "link00", 0.0), QPointF(160, 0), 3000);
+    return 3600;
   } << [r, moved, snap] {
     r->check(std::abs(moved(Rail)) > 0.05, QString("drag carriage moves the rail (%1 m)").arg(moved(Rail), 0, 'f', 3));
     r->shot("ui_2_moved.png");
     // record: start, drag J2 back down, stop
     r->studio->startRecording();
     snap();
-    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, 120));
+    r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, 120), 1600);
     return 2000;
   } << [r] {
     r->studio->stopRecording();
@@ -124,6 +145,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
 
   // Live mode against z1_ctrl / sim_ctrl (Z1_STUDIO_UITEST_LIVE=<ip>): replaces the offline end.
   const QString liveHost = qEnvironmentVariable("Z1_STUDIO_UITEST_LIVE");
+  // (the live steps reuse atRelease from the offline release check)
   if (!liveHost.isEmpty()) {
     r->steps.removeLast();
     r->steps << [r, liveHost] {
@@ -134,7 +156,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     } << [r, snap] {
       r->check(r->studio->linkAlive(), "arm state received: " + r->studio->linkStatus());
       snap();
-      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));   // not ours yet
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 300);   // not ours yet
       return 800;
     } << [r, moved] {
       r->check(std::abs(moved(J2)) < 0.02, "dragging before Take control doesn't move the arm");
@@ -144,7 +166,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       r->check(r->studio->controlling(), "control taken: " + r->studio->linkStatus());
       snap();
       r->studio->startRecording();
-      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120));
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 1500);
       return 3000;
     } << [r, moved] {
       r->studio->stopRecording();
@@ -154,6 +176,16 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       r->check(r->studio->hasPendingTake(), QString("live take recorded (%1 s)").arg(r->studio->pendingSeconds(), 0, 'f', 2));
       r->check(r->studio->saveTake("uitest_live", true).isEmpty(), "live take saved");
       r->shot("ui_4_live.png");
+      return 100;
+    } << [r, atRelease] {   // whip and let go: the Gazebo arm must stop where it was let go
+      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, 250), 150,
+              [r, atRelease] { *atRelease = r->studio->dofValue(J2); });
+      return 800;
+    } << [r, atRelease] {
+      const double cmdAfter = r->studio->dofValue(J2) - *atRelease;
+      const double armGap = r->studio->dofActual(J2) - r->studio->dofValue(J2);
+      r->check(std::abs(cmdAfter) < 0.035, QString("live: command stops on release (%1 rad after)").arg(cmdAfter, 0, 'f', 4));
+      r->check(std::abs(armGap) < 0.03, QString("live: arm settles at it (gap %1 rad)").arg(armGap, 0, 'f', 4));
       r->studio->home();
       return 4000;
     } << [r] {

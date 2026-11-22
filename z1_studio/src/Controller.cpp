@@ -16,6 +16,8 @@ namespace {
 // the rail matches RailTeleop's jog profile (z1_controller/sim/RailTeleop.h).
 constexpr double VMAX[DofCount] = {0.20, 1.5, 1.5, 1.5, 2.0, 2.0, 2.5, 3.0};
 constexpr double AMAX[DofCount] = {0.50, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0};
+// Deceleration when a drag is released: from 1.5 rad/s the joint stops in ~40 ms, ~1.6° on.
+constexpr double BRAKE[DofCount] = {2.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0};
 constexpr double RAIL_SOFT = 0.500;      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
 constexpr double FILTER_FC = 3.0;        // Hz, LowlevelState's q/qd low-pass, as in z1_teach_panel
 constexpr int MAX_CATCH_UP = 25;         // ticks replayed after a GUI stall (100 ms)
@@ -98,6 +100,23 @@ void Controller::setDofTarget(int d, double v) {
   if (live_ && d != Rail && !controlling())
     return;   // the arm isn't ours: the model follows it
   target_[d] = clampDof(d, v);
+}
+
+void Controller::dragDofTo(int d, double v) {
+  if (d < 0 || d >= DofCount)
+    return;
+  braking_[d] = false;
+  setDofTarget(d, v);
+}
+
+void Controller::stopDof(int d) {
+  if (d < 0 || d >= DofCount || playing_)
+    return;
+  if (live_ && d != Rail && !controlling())
+    return;
+  const double v = v_[d];
+  target_[d] = clampDof(d, q_[d] + v * std::abs(v) / (2.0 * BRAKE[d]));
+  braking_[d] = v != 0.0;
 }
 
 QVector3D Controller::dofPivot(int d) const {
@@ -259,9 +278,11 @@ void Controller::step() {
       if (std::abs(e) < 1e-6 && std::abs(v_[d]) < 1e-6) {
         q_[d] = target_[d];
         v_[d] = 0;
+        braking_[d] = false;
         continue;
       }
-      const double vmax = VMAX[d] * s, amax = AMAX[d] * qMax(s, 0.3);
+      const double vmax = VMAX[d] * s;
+      const double amax = braking_[d] ? BRAKE[d] : AMAX[d] * qMax(s, 0.3);
       // fastest speed that can still stop at the target
       double vdes = std::copysign(qMin(vmax, std::sqrt(2.0 * amax * std::abs(e))), e);
       const double dv = amax * DT;
@@ -273,6 +294,8 @@ void Controller::step() {
       }
       q_[d] = clampDof(d, nq);
       v_[d] = v;
+      if (v == 0)
+        braking_[d] = false;
       dirty_ = true;
     }
   }

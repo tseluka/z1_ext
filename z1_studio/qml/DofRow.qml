@@ -39,8 +39,13 @@ Rectangle {
             enabled: row.enabledForInput
             stepSize: 0
             value: { Studio.revision; return pressed ? value : Studio.dofValue(row.dof) }
-            onMoved: Studio.setDofTarget(row.dof, value)
-            onPressedChanged: if (pressed) row.picked()
+            onMoved: Studio.dragDofTo(row.dof, value)
+            onPressedChanged: {
+                if (pressed)
+                    row.picked()
+                else
+                    Studio.stopDof(row.dof)
+            }
         }
         Label {
             Layout.preferredWidth: 62

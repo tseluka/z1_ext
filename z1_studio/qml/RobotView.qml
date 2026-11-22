@@ -157,6 +157,13 @@ Item {
         drag.mode = "linear"
     }
 
+    function endDrag() {
+        if (drag.dof >= 0)
+            Studio.stopDof(drag.dof)
+        drag.dof = -1
+        drag.mode = ""
+    }
+
     function moveJointDrag(x, y) {
         let v = drag.startValue
         if (drag.mode === "arc") {
@@ -171,7 +178,7 @@ Item {
             const p = drag.perUnit
             v += ((x - drag.x0) * p.x + (y - drag.y0) * p.y) / (p.x * p.x + p.y * p.y)
         }
-        Studio.setDofTarget(drag.dof, v)
+        Studio.dragDofTo(drag.dof, v)
     }
 
     MouseArea {
@@ -218,14 +225,8 @@ Item {
                                           .plus(up.times((e.y - drag.y0) * k))
             }
         }
-        onReleased: {
-            drag.dof = -1
-            drag.mode = ""
-        }
-        onCanceled: {
-            drag.dof = -1
-            drag.mode = ""
-        }
+        onReleased: endDrag()
+        onCanceled: endDrag()   // e.g. the window lost focus mid-drag
         onExited: if (!pressed) root.hoverDof = -1
         onWheel: (w) => {
             orbit.distance = Math.max(30, Math.min(900, orbit.distance * Math.pow(0.9985, w.angleDelta.y)))
