@@ -1,0 +1,318 @@
+{
+ "source": "z1_raw.urdf",
+ "links": [
+  {
+   "name": "world"
+  },
+  {
+   "name": "rail_base",
+   "mesh": "meshes/rail_base.z1m"
+  },
+  {
+   "name": "carriage",
+   "mesh": "meshes/carriage.z1m"
+  },
+  {
+   "name": "link00",
+   "mesh": "meshes/link00.z1m"
+  },
+  {
+   "name": "link01",
+   "mesh": "meshes/link01.z1m"
+  },
+  {
+   "name": "link02",
+   "mesh": "meshes/link02.z1m"
+  },
+  {
+   "name": "link03",
+   "mesh": "meshes/link03.z1m"
+  },
+  {
+   "name": "link04",
+   "mesh": "meshes/link04.z1m"
+  },
+  {
+   "name": "link05",
+   "mesh": "meshes/link05.z1m"
+  },
+  {
+   "name": "link06",
+   "mesh": "meshes/link06.z1m"
+  },
+  {
+   "name": "gripperStator",
+   "mesh": "meshes/gripperStator.z1m"
+  },
+  {
+   "name": "gripperMover",
+   "mesh": "meshes/gripperMover.z1m"
+  }
+ ],
+ "joints": [
+  {
+   "name": "rail_static_joint",
+   "type": "fixed",
+   "parent": "world",
+   "child": "rail_base",
+   "xyz": [
+    0.0,
+    0.0,
+    0.03
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.0,
+   "velocity": 0.0
+  },
+  {
+   "name": "rail_joint",
+   "type": "prismatic",
+   "parent": "rail_base",
+   "child": "carriage",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -0.52,
+   "upper": 0.52,
+   "velocity": 0.5
+  },
+  {
+   "name": "base_static_joint",
+   "type": "fixed",
+   "parent": "carriage",
+   "child": "link00",
+   "xyz": [
+    0.0,
+    0.0,
+    0.068
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.0,
+   "velocity": 0.0
+  },
+  {
+   "name": "joint1",
+   "type": "revolute",
+   "parent": "link00",
+   "child": "link01",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0585
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -2.6179938779914944,
+   "upper": 2.6179938779914944,
+   "velocity": 3.1415
+  },
+  {
+   "name": "joint2",
+   "type": "revolute",
+   "parent": "link01",
+   "child": "link02",
+   "xyz": [
+    0.0,
+    0.0,
+    0.045
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 2.9670597283903604,
+   "velocity": 3.1415
+  },
+  {
+   "name": "joint3",
+   "type": "revolute",
+   "parent": "link02",
+   "child": "link03",
+   "xyz": [
+    -0.35,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": -2.8797932657906435,
+   "upper": 0.0,
+   "velocity": 3.1415
+  },
+  {
+   "name": "joint4",
+   "type": "revolute",
+   "parent": "link03",
+   "child": "link04",
+   "xyz": [
+    0.218,
+    0.0,
+    0.057
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": -1.5184364492350666,
+   "upper": 1.5184364492350666,
+   "velocity": 3.1415
+  },
+  {
+   "name": "joint5",
+   "type": "revolute",
+   "parent": "link04",
+   "child": "link05",
+   "xyz": [
+    0.07,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.3439035240356338,
+   "upper": 1.3439035240356338,
+   "velocity": 3.1415
+  },
+  {
+   "name": "joint6",
+   "type": "revolute",
+   "parent": "link05",
+   "child": "link06",
+   "xyz": [
+    0.0492,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -2.792526803190927,
+   "upper": 2.792526803190927,
+   "velocity": 3.1415
+  },
+  {
+   "name": "gripperStator",
+   "type": "fixed",
+   "parent": "link06",
+   "child": "gripperStator",
+   "xyz": [
+    0.051,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.0,
+   "velocity": 0.0
+  },
+  {
+   "name": "jointGripper",
+   "type": "revolute",
+   "parent": "gripperStator",
+   "child": "gripperMover",
+   "xyz": [
+    0.049,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": -1.5707963267948966,
+   "upper": 0.0,
+   "velocity": 3.1415
+  }
+ ]
+}
