@@ -1,0 +1,107 @@
+# Z1 Studio
+
+A desktop app to pose, teach and drive the Unitree Z1 on the z1_ext rail without Gazebo.
+C++17 / Qt 6 / Qt Quick 3D, for Linux and Windows. It doesn't need ROS or Unitree's
+Linux-only SDK.
+
+- **Teach (offline):** the 3D model is the robot. Drag a part with the mouse to turn its
+  joint, record, and save `Traj_<name>.csv`. That's the real teach-mode file, so `2` → `8` →
+  `<name>` replays it on `z1_ctrl` or `sim_ctrl`. Clicking a saved take previews it on the model.
+- **Live:** connects to `z1_ctrl` (real arm) or `sim_ctrl` (Gazebo) over UDP, the same way the
+  SDK does. The arm's measured pose is drawn as a blue ghost. After **Take control**, dragging
+  moves the arm. Recording in live mode saves the arm's measured motion.
+
+## Build
+
+Linux (Arch):
+
+```bash
+sudo pacman -S --needed qt6-base qt6-declarative qt6-quick3d qt6-shadertools cmake
+cmake -S z1_studio -B z1_studio/build -DCMAKE_BUILD_TYPE=Release
+cmake --build z1_studio/build -j
+z1_studio/build/z1_studio
+```
+
+Windows: install Qt 6.5 or newer with the online installer (tick **Qt Quick 3D** and
+**Qt Shader Tools**), Visual Studio 2022 (C++ workload) and CMake. Then:
+
+```bat
+cmake -S z1_studio -B z1_studio\build -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+cmake --build z1_studio\build --config Release
+cmake --install z1_studio\build --config Release --prefix z1_studio\dist
+```
+
+`dist\bin` then holds `z1_studio.exe`, the Qt runtime and `assets\`. Zip it to share.
+`cmake --install` produces the same layout on Linux, so you can feed it to linuxdeploy for an
+AppImage.
+
+## Using it
+
+| Do | How |
+|---|---|
+| Turn a joint | Left-drag the part. Facing you, it turns like a dial under the pointer; edge-on, it follows the pointer. |
+| Slide the rail | Left-drag the carriage (or the arm base) |
+| Orbit / pan / zoom | Left-drag empty space or the rail / right-drag / wheel. Double-click empty space resets the view. |
+| Keyboard (optional) | `1`–`6` joints, `G` gripper, `R` rail, `↑`/`↓` previous/next, `←`/`→` move (`Shift` ×5) |
+| Sliders | One per joint in the side panel. Hovering a part highlights its row. |
+
+The model never moves faster than the speed limits allow, so a recorded take is one the arm can
+follow:
+- arm joints: 1.5–2.5 rad/s
+- rail: 0.2 m/s, 0.5 m/s²
+
+Lower the **Speed** slider to slow everything down.
+
+**Teach files** go to `z1_controller/config` when the app runs from this repo; otherwise they go
+to `Documents/Z1 Studio`. Change it with **Folder…**.
+- `Traj_<name>.csv`: `i, q1..q6, gripperQ, qd1..qd6, gripperQd,` at 4 ms per row. q and qd are
+  low-passed at 3 Hz like the real arm's teach mode.
+- `Rail_<name>.csv`: `i, x, xd,`, written only when the carriage moved. The arm's file format has
+  no rail column, and nothing replays this file yet.
+
+**Live mode:**
+1. Start the controller in SDK mode, without `k`:
+   - sim: `roslaunch z1_ext_gazebo z1_rail.launch sim_ctrl:=false`, then
+     `cd /z1_ext/z1_controller/build_sim && ./sim_ctrl` in the container
+   - real arm: `./z1_ctrl`
+2. In the app, open **Live**, enter the controller's IP (`127.0.0.1` for the container, which uses
+   `--net=host`) and click **Connect**. The ghost follows the arm.
+3. Click **Take control**. The model jumps to the arm's pose, then drags and sliders move the arm
+   through the speed limiter. **Release** makes the arm hold where it is.
+
+Safety:
+- If the controller's state stops arriving for 100 ms, control is released.
+- When the app disconnects or quits, `z1_ctrl` stops getting SDK packets and goes **PASSIVE**: the
+  arm goes limp. Support it, or home it first.
+- The rail has no UDP channel yet. In live mode it moves on screen and is recorded, but isn't sent.
+
+## How it works
+
+| File | Role |
+|---|---|
+| `src/Kinematics.*` | Loads `assets/model.json` and computes forward kinematics (URDF frame) |
+| `src/MeshGeometry.*` | Loads the baked `.z1m` link meshes for Qt Quick 3D |
+| `src/Controller.*` | 4 ms tick: speed limiter, recording, playback, live link (`Studio` in QML) |
+| `src/Z1Link.*`, `src/Z1Protocol.h` | SDK UDP protocol: packed `SendCmd` / `RecvState`, port 8072 → 8071 |
+| `src/TrajFile.*` | Teach-file read/write |
+| `qml/RobotView.qml` | Scene, orbit camera, mouse picking and joint dragging |
+| `tools/flatten_urdf.sh`, `tools/bake_model.py` | Rebuild `assets/` from `z1_ext_gazebo/urdf/z1_on_rail.xacro` and unitree_ros' meshes (needs the `z1sim` container) |
+
+The live protocol was taken from `libZ1_SDK` (`CtrlComponents::sendRecv`):
+- header `0xFE 0xFF`
+- JOINTCTRL with `track` carries q/dq in `jointCmd[i].Pos/.W`
+
+Z1 Studio uses JOINTCTRL tracking rather than LOWCMD, so `z1_ctrl` keeps its own gains and joint
+protection.
+
+Arm meshes: unitree_ros `z1_description` (BSD-3-Clause, Unitree Robotics).
+
+## Tests
+
+```bash
+cmake -S z1_studio -B z1_studio/build -DZ1_STUDIO_TESTS=ON && cmake --build z1_studio/build
+z1_studio/build/z1_studio_selftest z1_studio/assets 0 1.5 -1 0.54 0 0   # FK, files, protocol sizes
+z1_studio/build/z1_studio_linktest 127.0.0.1                           # needs sim_ctrl in SDK mode
+# Drives the real window with mouse events; add Z1_STUDIO_UITEST_LIVE=127.0.0.1 for live mode:
+Z1_STUDIO_UITEST=/tmp/z1uitest z1_studio/build/z1_studio
+```

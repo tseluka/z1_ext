@@ -77,6 +77,11 @@ it on the arm. The panel is a gzclient plugin (`z1_ext_gazebo/src/z1_teach_panel
 terminal version: `python3 z1_controller/sim/z1_teach_sim.py`. Details are in `explanation.md`
 (sim keys section).
 
+**Teach without Gazebo:** `z1_studio/` is a standalone Qt app for Linux and Windows. It shows
+only the Z1 and its rail; you drag parts with the mouse to move joints, and it records the same
+`Traj_<name>.csv`. Its live mode drives `z1_ctrl` / `sim_ctrl` over the SDK's UDP protocol. Build
+and usage are in `z1_studio/README.md`.
+
 **SDK mode:**
 
 ```
