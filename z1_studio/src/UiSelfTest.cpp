@@ -13,6 +13,7 @@
 #include <QVariant>
 #include <QtMath>
 
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -266,15 +267,11 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       return 1500;
     } << [r, snap] {
       r->check(r->studio->linkAlive(), "arm state received: " + r->studio->linkStatus());
-      snap();
-      r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 300);   // not ours yet
-      return 800;
-    } << [r, moved] {
-      r->check(std::abs(moved(J2)) < 0.02, "dragging before Take control doesn't move the arm");
-      r->studio->takeControl();
-      return 800;
-    } << [r, snap] {
-      r->check(r->studio->controlling(), "control taken: " + r->studio->linkStatus());
+      r->check(r->studio->controlling(), "connecting takes control: " + r->studio->linkStatus());
+      double gap = 0;
+      for (int d = J1; d <= J6; ++d)
+        gap = std::max(gap, std::abs(r->studio->dofValue(d) - r->studio->dofActual(d)));
+      r->check(gap < 0.03, QString("control starts at the arm's pose (gap %1 rad)").arg(gap, 0, 'f', 4));
       snap();
       r->studio->startRecording();
       r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 1500);
@@ -314,21 +311,12 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       const double gap = r->studio->dofActual(J2) - r->studio->dofValue(J2);
       r->check(std::abs(moved(J2)) > 0.2 && std::abs(gap) < 0.03,
                QString("live: drag after home moves the arm (J2 +%1, gap %2)").arg(moved(J2), 0, 'f', 3).arg(gap, 0, 'f', 4));
-      r->holdKey(Qt::Key_QuoteLeft, 50);
-      return 300;
-    } << [r] {
-      r->check(r->studio->controlling(), "live: In Control stays checked during the controller's move");
-      r->studio->releaseControl();         // uncheck mid-move: no resume
-      return 6000;
-    } << [r] {
-      r->check(!r->studio->controlling() && r->studio->linkStatus().contains("Mirroring"),
-               "live: unchecking during the move cancels the resume (" + r->studio->linkStatus() + ")");
       r->studio->calibrate(true);          // what the confirm dialog does after =: PASSIVE, then CALIBRATION
+      r->check(!r->studio->controlling(), "live: = releases the arm for calibration (" + r->studio->linkStatus() + ")");
       return 2500;
     } << [r] {
-      r->check(r->studio->linkStatus().contains("CALIBRATION") || r->studio->linkStatus().contains("PASSIVE"),
-               "live: = -> controller PASSIVE then CALIBRATION (" + r->studio->linkStatus() + ")");
-      r->studio->releaseControl();
+      r->check(r->studio->controlling() && r->studio->linkStatus().contains("Driving"),
+               "live: control taken again after calibration (" + r->studio->linkStatus() + ")");
       r->studio->disconnectLink();
       std::printf("%d failed\n", r->fails);
       QCoreApplication::exit(r->fails);

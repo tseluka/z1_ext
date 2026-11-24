@@ -44,7 +44,7 @@ Rectangle {
                 Label { text: "Z1 Studio"; font.pixelSize: 20; font.bold: true; color: "white" }
             }
 
-            // ------------------------------------------------ arm connection (always shown) + control
+            // ------------------------------------------------ arm connection (connected = driving the arm)
             ColumnLayout {
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
@@ -76,19 +76,6 @@ Rectangle {
                              : Studio.controlling ? "#4caf50" : "#3d7bd9"
                     }
                     Label { text: Studio.linkStatus; color: "#d6dae2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                }
-                CheckBox {
-                    id: controlBox
-                    text: "In Control"
-                    checked: Studio.controlling
-                    enabled: Studio.linkAlive || Studio.controlling
-                    onClicked: {
-                        if (Studio.controlling)
-                            Studio.releaseControl()
-                        else
-                            Studio.takeControl()
-                        checked = Qt.binding(() => Studio.controlling)
-                    }
                 }
             }
 
@@ -167,7 +154,6 @@ Rectangle {
                     }
                 }
                 // Teach IRL: recording saves the real arm's measured motion; unchecked, the model's.
-                // (Driving the arm is In Control, at the top.)
                 CheckBox {
                     id: irlBox
                     text: "Teach IRL"
@@ -210,7 +196,7 @@ Rectangle {
                         height: 30
                         text: modelData
                         highlighted: Studio.loadedTake === modelData
-                        enabled: !Studio.controlling && !Studio.recording
+                        enabled: !Studio.linkOpen && !Studio.recording
                         onClicked: Studio.loadTake(modelData)
                     }
                     Label {

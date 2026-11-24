@@ -2,14 +2,15 @@
 // The controller must run in SDK mode: `./z1_ctrl` / `./sim_ctrl` without the `k` argument.
 //
 // Life cycle driven by the Controller once per 4 ms tick:
-//   Mirror   : sends INVALID (no state change requested) and only reads the arm state.
+//   Mirror   : sends INVALID (no state change requested) and only reads the arm state. The
+//              Controller takes control as soon as state arrives here (connected = in control).
 //   Request  : sends JOINTCTRL until the controller reports JOINTCTRL.
 //   Tracking : JOINTCTRL + track, jointCmd = commanded q / dq (the controller keeps its own gains).
 //   Holding  : JOINTCTRL without track: the arm holds where it is.
 //   Command  : one FSM request (BACKTOSTART / CALIBRATION), then back to Mirror ...
-//   Resume   : ... or, if we were in control, send INVALID until the controller is back in
+//   Resume   : ... or, with resume, send INVALID until the controller is back in
 //              JOINTCTRL (its own move finished), then Tracking again.
-// No state for WATCHDOG_MS drops back to Mirror; control must be taken again explicitly.
+// No state for WATCHDOG_MS drops back to Mirror; control is taken again once state returns.
 #pragma once
 
 #include <QElapsedTimer>

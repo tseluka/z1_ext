@@ -161,12 +161,12 @@ void Controller::home() {
 }
 
 void Controller::backToStart() {
-  // In Control: z1_ctrl's own back-to-start. Otherwise: the model.
+  // Connected: z1_ctrl's own back-to-start. Otherwise: the model.
   if (!link_.inControl() || !link_.alive()) {
     home();
     return;
   }
-  // z1_ctrl runs its own move; if we were in control, we take it back once it's done.
+  // z1_ctrl runs its own move; we take control back once it's done.
   link_.requestState(proto::ArmFSMState::BACKTOSTART, proto::ArmFSMState::INVALID, link_.inControl());
   emit notice(QStringLiteral("Back to start (z1_ctrl)…"));
   emit linkChanged();
@@ -187,6 +187,7 @@ void Controller::calibrate(bool confirmed) {
     emit confirmCalibration(!passive);
     return;
   }
+  // Control is taken back automatically once the controller has calibrated (onTimer).
   link_.release();
   if (passive)
     link_.requestState(proto::ArmFSMState::CALIBRATION);
@@ -238,23 +239,18 @@ void Controller::disconnectLink() {
   emit linkChanged();
 }
 
+// Connected = in control: called from onTimer whenever the link has state but isn't driving.
 void Controller::takeControl() {
   closeTake();   // a preview playing into the arm would be a teach-repeat
-  if (!link_.alive()) {
-    emit notice(QStringLiteral("No state from the arm: is z1_ctrl / sim_ctrl running without `k`?"));
-    return;
-  }
-  // Start exactly where the arm is.
+  // Start exactly where the arm is (arm_ is the measured pose; actual_ is the model until now).
   for (int d = J1; d < DofCount; ++d) {
-    q_[d] = target_[d] = actual_[d];
+    q_[d] = target_[d] = actual_[d] = arm_[d];
     v_[d] = 0;
+    jog_[d] = 0;
+    braking_[d] = false;
   }
+  dirty_ = true;
   link_.takeControl();
-  emit linkChanged();
-}
-
-void Controller::releaseControl() {
-  link_.release();
   emit linkChanged();
 }
 
@@ -269,7 +265,7 @@ QString Controller::linkStatus() const {
                             : QStringLiteral("Waiting for %1:8071…").arg(link_.host());
   const QString arm = proto::stateName(link_.armState());
   switch (link_.phase()) {
-  case P::Mirror: return QStringLiteral("Mirroring the arm (%1)").arg(arm);
+  case P::Mirror: return QStringLiteral("Taking control (%1)…").arg(arm);
   case P::Request: return QStringLiteral("Requesting joint control (%1)…").arg(arm);
   case P::Tracking: return QStringLiteral("Driving the arm (%1)").arg(arm);
   case P::Holding: return QStringLiteral("Holding (%1)").arg(arm);
@@ -291,6 +287,8 @@ void Controller::onTimer() {
     step();
     ++steps_;
   }
+  if (link_.alive() && link_.phase() == Z1Link::Phase::Mirror)   // connected = in control
+    takeControl();
   if (link_.alive() != lastAlive_) {
     lastAlive_ = link_.alive();
     emit linkChanged();
@@ -374,7 +372,7 @@ void Controller::step() {
       dirty_ = true;
     }
   }
-  link_.tick(armQ(), armV());   // no-op when not connected; joint targets only when In Control
+  link_.tick(armQ(), armV());   // no-op when not connected; joint targets only while driving
   if (!alive)
     actual_ = q_;
   else
@@ -525,8 +523,8 @@ QString Controller::urlToPath(const QUrl &url) const { return url.toLocalFile();
 
 // ------------------------------------------------------------------ playback
 bool Controller::loadTake(const QString &name) {
-  if (link_.inControl()) {
-    emit notice(QStringLiteral("Uncheck In Control to preview; on the arm use 2 → 8 → name."));
+  if (link_.phase() != Z1Link::Phase::Off) {
+    emit notice(QStringLiteral("Disconnect to preview; on the arm use 2 → 8 → name."));
     return false;
   }
   if (recording_)

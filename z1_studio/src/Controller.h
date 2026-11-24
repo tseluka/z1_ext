@@ -4,9 +4,9 @@
 //   - the motion limiter moves the commanded pose toward the target the user drags,
 //     never faster than the per-joint speed / acceleration limits (scaled by speedScale);
 //   - teach mode: the commanded pose is the robot; recording samples it every tick;
-//   - live mode: the arm's state (Z1Link) is shown as a ghost; while control is taken the
-//     commanded pose is streamed to z1_ctrl / sim_ctrl, otherwise the command follows the arm
-//     so taking control never jumps; recording samples the arm's real state;
+//   - connected: the arm's state (Z1Link) is shown as a ghost and, once it arrives, control is
+//     taken from the arm's pose (no jump) and the commanded pose is streamed to z1_ctrl /
+//     sim_ctrl; with Teach IRL, recording samples the arm's real state;
 //   - playback of a saved take (teach mode only) overrides the command row by row.
 #pragma once
 
@@ -104,8 +104,6 @@ public:
   // --- live link ---
   Q_INVOKABLE bool connectLink(const QString &host);
   Q_INVOKABLE void disconnectLink();
-  Q_INVOKABLE void takeControl();
-  Q_INVOKABLE void releaseControl();
   QString linkHost() const { return link_.host(); }
   bool linkOpen() const { return link_.phase() != Z1Link::Phase::Off; }
   bool linkAlive() const { return link_.alive(); }
@@ -157,12 +155,13 @@ signals:
 
 private:
   void onTimer();
+  void takeControl();          // automatic once the connected arm reports state
   void step();                 // one 4 ms tick
   void applyPlayRow(int i);
   void sampleRecording();
   void updatePoses();
   double clampDof(int d, double v) const;
-  // In Control, but z1_ctrl is running its own move (back to start): inputs wait, the model follows.
+  // Connected, but z1_ctrl is running its own move (back to start): inputs wait, the model follows.
   bool controllerBusy() const { return link_.inControl() && !link_.driving(); }
   std::array<double, 7> armQ() const;
   std::array<double, 7> armV() const;
