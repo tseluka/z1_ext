@@ -87,6 +87,10 @@ struct Runner {
       if (QQuickItem *hit = findItem(c, name)) return hit;
     return nullptr;
   }
+  QPointF itemCenter(const QString &name) {
+    auto *it = findItem(win->contentItem(), name);
+    return it ? it->mapToScene(QPointF(it->width() / 2, it->height() / 2)) : QPointF();
+  }
   QPointF sliderCenter(int dof) {
     auto *sl = findItem(win->contentItem(), QString("dofSlider_%1").arg(dof));
     return sl ? sl->mapToScene(QPointF(sl->width() / 2, sl->height() / 2)) : QPointF();
@@ -121,6 +125,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
   auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
 
   // Sliders: a click moves nothing; a drag moves by the distance dragged.
+  auto resetFrom = std::make_shared<double>(0);
   r->steps << [r, snap] {
     snap();
     r->check(!r->sliderCenter(J2).isNull(), "J2 slider found");
@@ -137,14 +142,28 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       r->mouse(QEvent::MouseMove, c + QPointF(6 * i, 0), Qt::LeftButton);
     QTimer::singleShot(1500, r->win, [r, c] { r->mouse(QEvent::MouseButtonRelease, c + QPointF(60, 0), Qt::NoButton); });
     return 1900;
-  } << [r, moved] {
+  } << [r, moved, resetFrom] {
     const double range = r->studio->dofMax(J2) - r->studio->dofMin(J2);
     // the visual track is a bit narrower than the item, so allow some slack
     const double expect = 60.0 / r->sliderWidth(J2) * range;
     r->check(moved(J2) > expect * 0.9 && moved(J2) < expect * 1.4,
              QString("drag 60 px on the J2 slider: +%1 rad (≈ %2)").arg(moved(J2), 0, 'f', 3).arg(expect, 0, 'f', 3));
-    r->studio->setDofTarget(J2, 0.0);
-    return 1500;
+    // Reset button on the row: J2 back to 0 at the speed limit, not in one jump.
+    const QPointF b = r->itemCenter("dofReset_2");
+    r->check(!b.isNull(), "J2 reset button found");
+    *resetFrom = r->studio->dofValue(J2);
+    r->mouse(QEvent::MouseButtonPress, b, Qt::LeftButton);
+    r->mouse(QEvent::MouseButtonRelease, b, Qt::NoButton);
+    return 150;
+  } << [r, resetFrom] {
+    const double q = r->studio->dofValue(J2);
+    r->check(std::abs(r->studio->dofTarget(J2)) < 1e-9 && q > 1e-3 && q < *resetFrom - 1e-3,
+             QString("reset: J2 moving to 0 gradually (%1 -> %2 rad after 150 ms)").arg(*resetFrom, 0, 'f', 3).arg(q, 0, 'f', 3));
+    return 2500;
+  } << [r] {
+    r->check(std::abs(r->studio->dofValue(J2)) < 1e-3,
+             QString("reset: J2 at 0 (%1 rad)").arg(r->studio->dofValue(J2), 0, 'f', 4));
+    return 100;
   };
 
   // Keyboard jog (z1_ctrl joint-mode keys): 0.5 rad/s while held, stop on release.

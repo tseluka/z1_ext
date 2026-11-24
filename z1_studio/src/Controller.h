@@ -85,6 +85,8 @@ public:
   Q_INVOKABLE void stopDof(int d);
   // Keyboard jog, like joint mode in `z1_ctrl k`: dir -1 / 0 / +1 while a key is held.
   Q_INVOKABLE void jog(int d, int dir);
+  // Reset button on a slider row: that joint back to 0 through the speed limiter (gradual).
+  Q_INVOKABLE void resetDof(int d);
   Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
   Q_INVOKABLE QVector3D dofAxis(int d) const;    // joint axis, world
   Q_INVOKABLE void home();                       // all joints to 0 (rail stays)

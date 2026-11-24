@@ -48,7 +48,7 @@ AppImage.
 | Keyboard (optional) | Joint-mode keys of `z1_ctrl k`, hold to move, release to stop: `q`/`a` `w`/`s` `e`/`d` `r`/`f` `t`/`g` `y`/`h` move joints 1–6 (+/−) at 0.5 rad/s; `↓`/`↑` gripper (+/−) at 1 rad/s; `x`/`z` rail (+/−) at 0.2 m/s. `` ` `` back to start, `=` calibration (below). Ignored while typing in a text field; losing window focus stops everything. |
 | Back to start (`` ` `` or **Home**) | Not connected: the model's joints to 0. Connected: asks the controller for BACKTOSTART (works from PASSIVE or joint mode). The app stops sending targets while z1_ctrl moves, then takes control back from where the arm ends. |
 | Calibration (`=`) | Not connected: sends the carriage to its calibration position (−0.498 m, like `sim_ctrl`). Connected: asks first, then makes the arm PASSIVE (limp) and requests CALIBRATION, which takes the current pose as zero, then takes control again where the arm is. `libZ1` only accepts calibration from PASSIVE. `sim_ctrl` also homes its carriage. |
-| Sliders | One per joint in the side panel, plus Speed. Clicking doesn't jump; dragging moves the value by the distance dragged, and the handle shows the joint's real value. Hovering a part, or jogging it with a key, highlights its row. |
+| Sliders | One per joint in the side panel, plus Speed. Clicking doesn't jump; dragging moves the value by the distance dragged, and the handle shows the joint's real value. Hovering a part, or jogging it with a key, highlights its row. The `↺` button at the end of a row brings that joint back to 0 at the speed limit (follows **Speed**), on the arm too when connected. |
 
 The model never moves faster than the speed limits allow, so a recorded take is one the arm can
 follow:

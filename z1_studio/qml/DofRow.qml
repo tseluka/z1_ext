@@ -50,6 +50,20 @@ Rectangle {
             font.family: "monospace"
             text: { Studio.revision; return (Studio.dofActual(row.dof) * row.scaleOut).toFixed(1) + (row.prismatic ? " mm" : "°") }
         }
+        ToolButton {
+            objectName: "dofReset_" + row.dof
+            text: "↺"
+            implicitWidth: 26
+            implicitHeight: 26
+            enabled: { Studio.revision; return row.enabledForInput && Math.abs(Studio.dofTarget(row.dof)) > 1e-4 }
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: "Reset to 0"
+            onClicked: {
+                row.picked()
+                Studio.resetDof(row.dof)
+            }
+        }
     }
     TapHandler { onTapped: row.picked() }
 }

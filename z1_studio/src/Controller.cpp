@@ -129,6 +129,14 @@ void Controller::stopDof(int d) {
   braking_[d] = v != 0.0;
 }
 
+void Controller::resetDof(int d) {
+  if (d < 0 || d >= DofCount)
+    return;
+  jog_[d] = 0;          // a held key or a brake point would override the new target
+  braking_[d] = false;
+  setDofTarget(d, 0.0);
+}
+
 void Controller::jog(int d, int dir) {
   if (d < 0 || d >= DofCount)
     return;
