@@ -22,6 +22,9 @@ constexpr double AMAX[DofCount] = {0.50, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0};
 constexpr double JOG_V[DofCount] = {0.20, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.0};
 constexpr double JOG_A[DofCount] = {0.50, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 10.0};
 constexpr double BRAKE[DofCount] = {2.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0};
+// Cartesian jog (gamepad): joint speeds capped at VMAX, joint acceleration at CART_A so the tips
+// stop within ~0.1 s of a release.
+constexpr double CART_A[DofCount] = {0.0, 12.0, 12.0, 12.0, 16.0, 16.0, 20.0, 0.0};
 constexpr double RAIL_SOFT = 0.500;
 constexpr double RAIL_CALIB = -0.498;    // where sim_ctrl's calibration homing leaves the carriage      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
 constexpr double FILTER_FC = 3.0;        // Hz, LowlevelState's q/qd low-pass, as in z1_teach_panel
@@ -56,6 +59,7 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
     for (int d = 0; d < DofCount; ++d)
       q_[d] = target_[d] = clampDof(d, 0.0);
     actual_ = q_;
+    ready_ = cart_.init(&kin_, &loadError_);
   }
   takesDir_ = findTakesDir();
   refreshTakes();
@@ -65,6 +69,11 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
     if (!err.isEmpty())
       emit notice(err);
     emit linkChanged();
+  });
+  connect(&rail_, &RailLink::changed, this, &Controller::railChanged);
+  connect(&rail_, &RailLink::lost, this, &Controller::notice);
+  connect(&rail_, &RailLink::line, this, [this](const QString &t) {
+    emit notice(QStringLiteral("Rail: ") + t);
   });
   timer_.setTimerType(Qt::PreciseTimer);
   timer_.setInterval(4);
@@ -137,9 +146,13 @@ void Controller::resetDof(int d) {
   setDofTarget(d, 0.0);
 }
 
-void Controller::jog(int d, int dir) {
-  if (d < 0 || d >= DofCount)
+void Controller::jog(int d, int dir, int source) {
+  if (d < 0 || d >= DofCount || source < 0 || source >= JogSourceCount)
     return;
+  jogSrc_[source][d] = dir > 0 ? 1 : dir < 0 ? -1 : 0;
+  dir = 0;
+  for (int s = 0; s < JogSourceCount; ++s)
+    dir += jogSrc_[s][d];
   dir = dir > 0 ? 1 : dir < 0 ? -1 : 0;
   if (dir == jog_[d])
     return;
@@ -153,6 +166,16 @@ void Controller::jog(int d, int dir) {
   jog_[d] = dir;
   braking_[d] = false;
   emit jogStarted(d);
+}
+
+void Controller::cartJog(int axis, int dir) {
+  if (axis < 0 || axis >= CartesianJog::AxisCount)
+    return;
+  if (dir != 0 && (playing_ || controllerBusy()))
+    return;   // releases always go through
+  if (dir != 0 && !cart_.active())
+    cartWarned_ = false;
+  cart_.setDir(axis, dir);
 }
 
 QVector3D Controller::dofPivot(int d) const {
@@ -247,6 +270,26 @@ void Controller::disconnectLink() {
   emit linkChanged();
 }
 
+// ------------------------------------------------------------------ real rail (Uno)
+QString Controller::defaultRailPort() const {
+  const QString saved = QSettings().value("railPort").toString();
+  return !saved.isEmpty() && RailLink::ports().contains(saved) ? saved : RailLink::defaultPort();
+}
+
+bool Controller::connectRail(const QString &port) {
+  QString err;
+  if (!rail_.open(port.trimmed(), &err)) {
+    emit notice(QStringLiteral("Rail: ") + err);
+    emit railChanged();
+    return false;
+  }
+  QSettings().setValue("railPort", port.trimmed());
+  emit notice(QStringLiteral("Rail: %1 opened, waiting for the Uno to restart…").arg(port.trimmed()));
+  return true;
+}
+
+void Controller::disconnectRail() { rail_.close(); }
+
 // Connected = in control: called from onTimer whenever the link has state but isn't driving.
 void Controller::takeControl() {
   closeTake();   // a preview playing into the arm would be a teach-repeat
@@ -257,6 +300,7 @@ void Controller::takeControl() {
     jog_[d] = 0;
     braking_[d] = false;
   }
+  cart_.reset();
   dirty_ = true;
   link_.takeControl();
   emit linkChanged();
@@ -295,6 +339,7 @@ void Controller::onTimer() {
     step();
     ++steps_;
   }
+  rail_.drive(playing_ ? 0 : jog_[Rail]);   // the real carriage follows rail jogs only
   if (link_.alive() && link_.phase() == Z1Link::Phase::Mirror)   // connected = in control
     takeControl();
   if (link_.alive() != lastAlive_) {
@@ -335,7 +380,27 @@ void Controller::step() {
     }
   } else {
     const bool follow = controllerBusy();
+    // Gamepad Cartesian jog: owns J1..J6 while held and while ramping down.
+    bool cart = false;
+    if (follow) {
+      cart_.reset();
+    } else if (cart_.active() || cart_.held()) {
+      const int blocked = cart_.step(q_, v_, DT, VMAX, CART_A);
+      for (int d = J1; d <= J6; ++d) {
+        target_[d] = q_[d];
+        braking_[d] = false;
+      }
+      if (blocked >= 0 && cart_.stalled() && !cartWarned_) {
+        cartWarned_ = true;
+        emit notice(QStringLiteral("Can't move the tips that way from here: %1 is at its limit.")
+                        .arg(dofName(blocked)));
+      }
+      dirty_ = true;
+      cart = true;
+    }
     for (int d = 0; d < DofCount; ++d) {
+      if (cart && d >= J1 && d <= J6)
+        continue;
       if (follow && d != Rail) {
         jog_[d] = 0;
         // Not driving: mirror the arm so taking control starts from where it is.
@@ -578,6 +643,7 @@ void Controller::play() {
     playIndex_ = 0;
   for (int &j : jog_)
     j = 0;
+  cart_.reset();
   playing_ = true;
   emit playbackChanged();
 }

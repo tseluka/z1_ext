@@ -13,9 +13,12 @@ endif()
 
 qt_add_executable(z1_studio WIN32 MACOSX_BUNDLE
     src/main.cpp
+    src/CartesianJog.cpp src/CartesianJog.h
     src/Controller.cpp src/Controller.h
     src/Kinematics.cpp src/Kinematics.h
     src/KeyJog.cpp src/KeyJog.h
+    src/PadJog.cpp src/PadJog.h
+    src/RailLink.cpp src/RailLink.h
     src/TrajFile.cpp src/TrajFile.h
     src/UiSelfTest.cpp src/UiSelfTest.h
     src/Z1Link.cpp src/Z1Link.h
@@ -49,6 +52,9 @@ endif()
 
 target_link_libraries(z1_studio PRIVATE
     Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D)
+if(WIN32)
+    target_link_libraries(z1_studio PRIVATE winmm)   # gamepad (joyGetPosEx)
+endif()
 
 # The baked model (assets/) sits next to the binary so deployed builds find it.
 add_custom_command(TARGET z1_studio POST_BUILD
@@ -78,9 +84,19 @@ install(SCRIPT ${deploy_script})
 #   ./z1_studio_linktest [ip]                live link against sim_ctrl / z1_ctrl in SDK mode
 option(Z1_STUDIO_TESTS "Build the headless test programs" OFF)
 if(Z1_STUDIO_TESTS)
-    qt_add_executable(z1_studio_selftest tests/selftest.cpp src/Kinematics.cpp src/TrajFile.cpp)
+    qt_add_executable(z1_studio_selftest tests/selftest.cpp src/Kinematics.cpp src/CartesianJog.cpp src/TrajFile.cpp)
+    target_compile_definitions(z1_studio_selftest PRIVATE _USE_MATH_DEFINES)
     target_link_libraries(z1_studio_selftest PRIVATE Qt6::Core Qt6::Gui)
     qt_add_executable(z1_studio_linktest tests/linktest.cpp src/Z1Link.cpp src/Z1Link.h)
     target_compile_definitions(z1_studio_linktest PRIVATE _USE_MATH_DEFINES)
     target_link_libraries(z1_studio_linktest PRIVATE Qt6::Core Qt6::Network)
+    if(UNIX)
+        qt_add_executable(z1_studio_padtest tests/padtest.cpp
+            src/Controller.cpp src/CartesianJog.cpp src/Kinematics.cpp src/TrajFile.cpp
+            src/Z1Link.cpp src/RailLink.cpp src/PadJog.cpp)
+        target_include_directories(z1_studio_padtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        target_compile_definitions(z1_studio_padtest PRIVATE _USE_MATH_DEFINES
+            Z1_STUDIO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(z1_studio_padtest PRIVATE Qt6::Core Qt6::Gui Qt6::Network util)
+    endif()
 endif()

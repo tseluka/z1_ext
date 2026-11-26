@@ -79,6 +79,66 @@ Rectangle {
                 }
             }
 
+            // ------------------------------------------------ gamepad + real stepper rail (jk_stepper Uno)
+            ColumnLayout {
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.fillWidth: true
+                spacing: 6
+                Section { text: "Gamepad and rail" }
+                RowLayout {
+                    Rectangle { width: 10; height: 10; radius: 5; color: Pad.connected ? "#4caf50" : "#555" }
+                    Label {
+                        text: Pad.connected ? Pad.name : "No gamepad"
+                        color: "#d6dae2"
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: "ⓘ"
+                        color: "#8a93a3"
+                        HoverHandler { id: padHelpHover }
+                        ToolTip.visible: padHelpHover.hovered
+                        ToolTip.text: "D-pad: x / y    face top / bottom: z\n"
+                                      + "hold L2: roll / pitch / yaw instead\n"
+                                      + "face left / right: gripper    L1 / R1: rail"
+                    }
+                }
+                RowLayout {
+                    ComboBox {
+                        id: railPortBox
+                        Layout.fillWidth: true
+                        editable: true
+                        enabled: !Studio.railOpen
+                        model: Studio.railPorts()
+                        Component.onCompleted: editText = Studio.defaultRailPort()
+                        onPressedChanged: if (pressed) {
+                            const t = editText
+                            model = Studio.railPorts()
+                            editText = t
+                        }
+                    }
+                    Button {
+                        text: Studio.railOpen ? "Disconnect" : "Connect"
+                        onClicked: Studio.railOpen ? Studio.disconnectRail() : Studio.connectRail(railPortBox.editText)
+                    }
+                }
+                RowLayout {
+                    Rectangle {
+                        width: 10; height: 10; radius: 5
+                        color: !Studio.railOpen ? "#555" : Studio.railReady ? "#4caf50" : "#d9a53d"
+                    }
+                    Label {
+                        text: !Studio.railOpen ? "Rail Uno not connected"
+                            : Studio.railReady ? "Rail Uno: L1 / R1 and z / x move the carriage"
+                            : "Rail Uno restarting…"
+                        color: "#d6dae2"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
             // ------------------------------------------------ joints
             ColumnLayout {
                 Layout.leftMargin: 10

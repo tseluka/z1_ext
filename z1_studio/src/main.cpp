@@ -10,6 +10,7 @@
 
 #include "Controller.h"
 #include "KeyJog.h"
+#include "PadJog.h"
 #include "UiSelfTest.h"
 
 namespace {
@@ -36,6 +37,8 @@ int main(int argc, char *argv[]) {
   z1::Controller studio(findAssets());
   qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Studio", &studio);
   z1::KeyJog keyJog(&studio);
+  z1::PadJog padJog(&studio);
+  qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Pad", &padJog);
 
   QQmlApplicationEngine engine;
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,

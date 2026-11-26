@@ -20,7 +20,9 @@
 
 #include <array>
 
+#include "CartesianJog.h"
 #include "Kinematics.h"
+#include "RailLink.h"
 #include "TrajFile.h"
 #include "Z1Link.h"
 
@@ -41,6 +43,10 @@ class Controller : public QObject {
   Q_PROPERTY(bool linkAlive READ linkAlive NOTIFY linkChanged)
   Q_PROPERTY(bool controlling READ controlling NOTIFY linkChanged)
   Q_PROPERTY(QString linkStatus READ linkStatus NOTIFY linkChanged)
+  // real stepper rail (jk_stepper Uno)
+  Q_PROPERTY(bool railOpen READ railOpen NOTIFY railChanged)
+  Q_PROPERTY(bool railReady READ railReady NOTIFY railChanged)
+  Q_PROPERTY(QString railPort READ railPort NOTIFY railChanged)
   // recording
   Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
   Q_PROPERTY(int recordRows READ recordRows NOTIFY recordProgress)
@@ -54,6 +60,10 @@ class Controller : public QObject {
   Q_PROPERTY(double playPosition READ playPosition NOTIFY playProgress)
 
 public:
+  // Who is jogging a dof: each source's direction is kept apart, so releasing a pad button doesn't
+  // stop a key that is still held (and vice versa).
+  enum JogSource { KeySource = 0, PadSource = 1, JogSourceCount };
+
   explicit Controller(const QString &assetsDir, QObject *parent = nullptr);
 
   bool ready() const { return ready_; }
@@ -84,7 +94,9 @@ public:
   // ... and on release brakes hard (BRAKE), so it stops where it was let go.
   Q_INVOKABLE void stopDof(int d);
   // Keyboard jog, like joint mode in `z1_ctrl k`: dir -1 / 0 / +1 while a key is held.
-  Q_INVOKABLE void jog(int d, int dir);
+  Q_INVOKABLE void jog(int d, int dir, int source = KeySource);
+  // Gamepad: Cartesian jog of the jaw tips (CartesianJog::Axis: x y z roll pitch yaw), dir -1/0/+1.
+  Q_INVOKABLE void cartJog(int axis, int dir);
   // Reset button on a slider row: that joint back to 0 through the speed limiter (gradual).
   Q_INVOKABLE void resetDof(int d);
   Q_INVOKABLE QVector3D dofPivot(int d) const;   // joint origin, world
@@ -111,6 +123,15 @@ public:
   bool linkAlive() const { return link_.alive(); }
   bool controlling() const;
   QString linkStatus() const;
+
+  // --- real stepper rail: while connected, rail jogs (x / z keys, L1 / R1) also drive the Uno ---
+  Q_INVOKABLE QStringList railPorts() const { return RailLink::ports(); }
+  Q_INVOKABLE QString defaultRailPort() const;
+  Q_INVOKABLE bool connectRail(const QString &port);
+  Q_INVOKABLE void disconnectRail();
+  bool railOpen() const { return rail_.isOpen(); }
+  bool railReady() const { return rail_.ready(); }
+  QString railPort() const { return rail_.port(); }
 
   // --- recording ---
   Q_INVOKABLE void startRecording();
@@ -146,6 +167,7 @@ signals:
   void speedScaleChanged();
   void liveChanged();
   void linkChanged();
+  void railChanged();
   void recordingChanged();
   void recordProgress();
   void takesChanged();
@@ -176,6 +198,10 @@ private:
   QVector<double> arm_;   // last measured arm pose (shown as the ghost whenever connected)
   bool braking_[DofCount] = {};
   int jog_[DofCount] = {};
+  int jogSrc_[JogSourceCount][DofCount] = {};
+  CartesianJog cart_;
+  bool cartWarned_ = false;   // joint-limit notice shown for this Cartesian jog
+  RailLink rail_;
   QVector<QMatrix4x4> pose_, ghostPose_;
   int revision_ = 0;
   bool dirty_ = true;
