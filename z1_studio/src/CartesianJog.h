@@ -38,10 +38,12 @@ public:
   bool stalled() const { return stalled_; }
   void reset();                     // forget everything (no ramp): playback, controller took over
 
-  // One tick: moves q[J1..J6] and sets v[J1..J6]. vmax / amax are per dof (rad/s, rad/s²).
+  // One tick: moves q[J1..J6] and sets v[J1..J6]. Per dof: vmax (rad/s), amax to speed up and
+  // brake to slow down (rad/s²).
   // Returns the dof locked at a joint limit this tick, or -1.  With joints locked, if the rest can
   // only move the tips well off the commanded direction, the arm holds still instead: stalled().
-  int step(QVector<double> &q, QVector<double> &v, double dt, const double *vmax, const double *amax);
+  int step(QVector<double> &q, QVector<double> &v, double dt, const double *vmax, const double *amax,
+           const double *brake);
 
   // Jaw-tip pose in the arm base frame (link00).
   QMatrix4x4 tipPose(const QVector<double> &q) const;

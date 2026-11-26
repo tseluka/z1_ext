@@ -22,9 +22,8 @@ constexpr double AMAX[DofCount] = {0.50, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0};
 constexpr double JOG_V[DofCount] = {0.20, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.0};
 constexpr double JOG_A[DofCount] = {0.50, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 10.0};
 constexpr double BRAKE[DofCount] = {2.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0};
-// Cartesian jog (gamepad): joint speeds capped at VMAX, joint acceleration at CART_A so the tips
-// stop within ~0.1 s of a release.
-constexpr double CART_A[DofCount] = {0.0, 12.0, 12.0, 12.0, 16.0, 16.0, 20.0, 0.0};
+// Cartesian jog (gamepad): joints use the keyboard jog's JOG_V / JOG_A and BRAKE on release, so the
+// pad moves the arm no faster than the keys do (the tips slow down where 0.2 m/s would need more).
 constexpr double RAIL_SOFT = 0.500;
 constexpr double RAIL_CALIB = -0.498;    // where sim_ctrl's calibration homing leaves the carriage      // RailTeleop's soft limits (the URDF's hard stops are 0.52)
 constexpr double FILTER_FC = 3.0;        // Hz, LowlevelState's q/qd low-pass, as in z1_teach_panel
@@ -385,7 +384,7 @@ void Controller::step() {
     if (follow) {
       cart_.reset();
     } else if (cart_.active() || cart_.held()) {
-      const int blocked = cart_.step(q_, v_, DT, VMAX, CART_A);
+      const int blocked = cart_.step(q_, v_, DT, JOG_V, JOG_A, BRAKE);
       for (int d = J1; d <= J6; ++d) {
         target_[d] = q_[d];
         braking_[d] = false;

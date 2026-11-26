@@ -9,7 +9,7 @@ namespace z1 {
 namespace {
 constexpr double POS_ACC = 2.0;      // m/s²: full speed in 0.1 s, like the keyboard joint jog
 constexpr double ORI_ACC = 3.0;      // rad/s²
-constexpr double STOP_GAIN = 2.0;    // releasing / reversing ramps down this much faster
+constexpr double STOP_GAIN = 5.0;    // releasing / reversing ramps down this much faster (~20 ms)
 constexpr double KP = 20.0;          // 1/s, pull toward the goal pose
 constexpr double MAX_POS_ERR = 0.005;   // m: beyond this the goal follows the arm instead
 constexpr double MAX_ORI_ERR = 0.03;    // rad
@@ -115,7 +115,7 @@ QMatrix4x4 CartesianJog::tipPose(const QVector<double> &q) const {
 }
 
 int CartesianJog::step(QVector<double> &q, QVector<double> &v, double dt, const double *vmax,
-                       const double *amax) {
+                       const double *amax, const double *brake) {
   if (!kin_)
     return -1;
   if (!active_ && !held())
@@ -146,8 +146,6 @@ int CartesianJog::step(QVector<double> &q, QVector<double> &v, double dt, const 
   }
   const QVector3D lin{float(twist_[0]), float(twist_[1]), float(twist_[2])};
   const QVector3D ang{float(twist_[3]), float(twist_[4]), float(twist_[5])};
-  goalP_ += lin * float(dt);
-  goalR_ = (fromRotationVector(ang * float(dt)) * goalR_).normalized();
 
   QVector3D ep = goalP_ - p;
   if (ep.length() > MAX_POS_ERR) {
@@ -244,10 +242,18 @@ int CartesianJog::step(QVector<double> &q, QVector<double> &v, double dt, const 
       k = std::min(k, vmax[J1 + i] / std::abs(qd[i]));
   double ka = 1.0;
   for (int i = 0; i < 6; ++i) {
-    const double dv = std::abs(qd[i] * k - v[J1 + i]);
-    if (dv > amax[J1 + i] * dt)
-      ka = std::min(ka, amax[J1 + i] * dt / dv);
+    const double want = qd[i] * k, cur = v[J1 + i];
+    const double lim = (want * cur < 0 || std::abs(want) < std::abs(cur)) ? brake[J1 + i] : amax[J1 + i];
+    const double dv = std::abs(want - cur);
+    if (dv > lim * dt)
+      ka = std::min(ka, lim * dt / dv);
   }
+  // The goal only advances as fast as the arm can follow (time scaling), so at the joint speed cap
+  // it doesn't run ahead and the tips stop on release instead of catching up afterwards.
+  goalP_ += lin * float(k * dt);
+  goalR_ = (fromRotationVector(ang * float(k * dt)) * goalR_).normalized();
+  for (double &t : twist_)
+    t *= k;   // ramp from the speed actually reached
   bool still = !held() && !twisting;
   for (int i = 0; i < 6; ++i) {
     const int d = J1 + i;
@@ -258,7 +264,7 @@ int CartesianJog::step(QVector<double> &q, QVector<double> &v, double dt, const 
       w = 0;
     q[d] = nq;
     v[d] = w;
-    still &= std::abs(w) < 1e-3;
+    still &= std::abs(w) < 0.01;
   }
   if (still) {   // released and settled on the goal
     for (int d = J1; d <= J6; ++d)
