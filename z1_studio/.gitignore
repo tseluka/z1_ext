@@ -1,2 +1,12 @@
 build*/
 *.user
+graphify-out/
+.cache/
+dist/
+
+# Local configuration and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key

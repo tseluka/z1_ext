@@ -5,3 +5,10 @@ build_sim/
 !z1_sdk/lib/unitree_arm_interface.cpython-38-x86_64-linux-gnu.so
 __pycache__/
 *.FCBak
+
+# Studio build and deployment output
+/z1_studiobuild/
+/z1_studiodist/
+
+# Local teach recordings
+/z1_controller/config/Traj_*.csv
