@@ -16,6 +16,7 @@ Rectangle {
 
     Settings {
         id: settings
+        property bool externalController: false
         property string host: "127.0.0.1"
     }
 
@@ -55,19 +56,29 @@ Rectangle {
                         id: hostField
                         Layout.fillWidth: true
                         text: settings.host
-                        enabled: !Studio.linkOpen
+                        enabled: !Studio.linkOpen && !Studio.linkStopping
                         placeholderText: "controller IP"
                     }
                     Button {
+                        enabled: !Studio.linkStopping
                         text: Studio.linkOpen ? "Disconnect" : "Connect"
                         onClicked: {
                             if (Studio.linkOpen) {
                                 Studio.disconnectLink()
-                            } else if (Studio.connectLink(hostField.text)) {
+                            } else if (Studio.connectLink(hostField.text, !external.checked)) {
                                 settings.host = hostField.text
                             }
                         }
                     }
+                }
+                CheckBox {
+                    id: external
+                    visible: Qt.platform.os === "linux" && hostField.text.trim() === "127.0.0.1"
+                    enabled: !Studio.linkOpen && !Studio.linkStopping
+                    text: "Use external controller"
+                    checked: settings.externalController
+                    onToggled: settings.externalController = checked
+                    palette.windowText: "#d6dae2"
                 }
                 RowLayout {
                     Rectangle {

@@ -67,20 +67,28 @@ to `Documents/Z1 Studio`. Change it with **Folder…**.
   no rail column, and nothing replays this file yet.
 
 **Driving the real arm:**
-1. Start the controller in SDK mode, without `k`:
-   - sim: `roslaunch z1_ext_gazebo z1_rail.launch sim_ctrl:=false`, then
-     `cd /z1_ext/z1_controller/build_sim && ./sim_ctrl` in the container
-   - real arm: `./z1_ctrl`
-2. In the app, enter the controller's IP (`127.0.0.1` for the container, which uses
-   `--net=host`) and click **Connect**. As soon as the arm's state arrives, the model jumps to
-   the arm's pose and drags, sliders and keys move the arm through the speed limiter. The app
-   only accepts state from the address you connected to.
+- **Local real arm (Linux)**. Build `z1_controller/build/z1_ctrl` once. Leave the IP at
+  `127.0.0.1` and **Use external controller** unchecked, then click **Connect**. Studio
+  runs `./z1_ctrl` from its build directory in SDK mode, or reuses the same executable
+  running without arguments. **Disconnect** and closing Studio send Ctrl+C to that
+  controller, including a manually started instance. Studio also stops it if no arm
+  state arrives within five seconds. Allow shutdown to finish before reconnecting.
+- **Gazebo or independently managed controller**. Select **Use external controller**
+  before connecting to `127.0.0.1`. Studio leaves this process running. For Gazebo, run
+  `roslaunch z1_ext_gazebo z1_rail.launch sim_ctrl:=false`, then
+  `cd /z1_ext/z1_controller/build_sim && ./sim_ctrl` in the host-networked container.
+- **Remote IP or Windows**. Start the controller separately in SDK mode, enter its IP
+  and click **Connect**. Studio manages only the UDP link.
+
+As soon as the arm's state arrives, the model jumps to the arm's pose and drags,
+sliders and keys move the arm through the speed limiter. The app only accepts state
+from the address you connected to.
 
 Safety:
 - If the controller's state stops arriving for 100 ms, control is released, and taken again
   from the arm's pose once state returns.
-- When the app disconnects or quits, `z1_ctrl` stops getting SDK packets and goes **PASSIVE**: the
-  arm goes limp. Support it, or home it first.
+- Support the arm or home it before disconnecting or quitting. The arm can go limp
+  when the controller stops or loses SDK packets.
 - The rail has no UDP channel. Connected, it moves on screen and is recorded, but isn't sent; only
   the rail Uno (above) moves the real carriage, and only from jogs.
 
@@ -114,7 +122,25 @@ Arm meshes: unitree_ros `z1_description` (BSD-3-Clause, Unitree Robotics).
 cmake -S z1_studio -B z1_studio/build -DZ1_STUDIO_TESTS=ON && cmake --build z1_studio/build
 z1_studio/build/z1_studio_selftest z1_studio/assets 0 1.5 -1 0.54 0 0   # FK, Cartesian jog, files, protocol sizes
 z1_studio/build/z1_studio_linktest 127.0.0.1                           # needs sim_ctrl in SDK mode
+z1_studio/build/z1_studio_localtest z1_studio/assets  # Linux: fake controller on UDP 8071/8072
 z1_studio/build/z1_studio_padtest z1_studio/assets    # Linux: synthetic pad events, fake Uno on a pty
 # Drives the real window with mouse events; add Z1_STUDIO_UITEST_LIVE=127.0.0.1 for Teach IRL:
 Z1_STUDIO_UITEST=/tmp/z1uitest z1_studio/build/z1_studio
 ```
+
+## Explore the codebase
+
+Install Graphify once with `uv tool install --python 3.12 graphifyy==0.9.129`.
+For optional Codex access, run `graphify install --platform codex` and start a new session.
+
+From the `z1_studio` directory, run `python3 tools/graphify_studio.py` to build
+or refresh the graph. Open [the interactive graph](graphify-out/graph.html)
+and search for `Main.qml` or `Controller`. The same folder contains
+`GRAPH_REPORT.md` and `graph.json`. Keep `vis-network.min.js` beside the HTML
+for offline viewing. The first build downloads and verifies this viewer library.
+
+The script scans code locally without an API key. It supplements Graphify's
+parser with line-based matches for local QML components, MeshGeometry and
+the C++ singletons registered in main.cpp. These show the first use per
+component and can miss dynamic references. Use the script for updates so
+the QML links stay current. It replaces the generated graph on each run.

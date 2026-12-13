@@ -282,7 +282,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     r->steps << [r, liveHost] {
       r->studio->closeTake();
       r->studio->setLive(true);
-      r->check(r->studio->connectLink(liveHost), "link opened to " + liveHost);
+      r->check(r->studio->connectLink(liveHost, false), "link opened to " + liveHost);
       return 1500;
     } << [r, snap] {
       r->check(r->studio->linkAlive(), "arm state received: " + r->studio->linkStatus());

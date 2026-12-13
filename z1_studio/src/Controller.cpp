@@ -69,6 +69,22 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
       emit notice(err);
     emit linkChanged();
   });
+  connect(qApp, &QCoreApplication::aboutToQuit, this, &Controller::disconnectLink);
+#ifdef Q_OS_LINUX
+  startup_.setSingleShot(true);
+  connect(&link_, &Z1Link::stateReceived, &startup_, &QTimer::stop);
+  connect(&startup_, &QTimer::timeout, this, [this] {
+    disconnectLink();
+    emit notice(QStringLiteral("No arm state from z1_ctrl after 5 seconds"));
+  });
+  connect(&local_, &LocalController::ended, this, [this](const QString &error) {
+    if (!error.isEmpty()) {
+      disconnectLink();
+      emit notice(error);
+    }
+    emit linkChanged();
+  });
+#endif
   connect(&rail_, &RailLink::changed, this, &Controller::railChanged);
   connect(&rail_, &RailLink::lost, this, &Controller::notice);
   connect(&rail_, &RailLink::line, this, [this](const QString &t) {
@@ -249,13 +265,36 @@ void Controller::setLive(bool on) {
 }
 
 // ------------------------------------------------------------------ live link
-bool Controller::connectLink(const QString &host) {
+bool Controller::linkStopping() const {
+#ifdef Q_OS_LINUX
+  return local_.stopping();
+#else
+  return false;
+#endif
+}
+
+bool Controller::connectLink(const QString &host, bool manageLocal) {
+  if (linkOpen() || linkStopping())
+    return false;
   QString err;
   if (!link_.open(host, &err)) {
     emit notice(err);
     emit linkChanged();
     return false;
   }
+#ifdef Q_OS_LINUX
+  if (manageLocal && host.trimmed() == "127.0.0.1") {
+    err = local_.start(QStringLiteral(Z1_STUDIO_SOURCE_DIR "/../z1_controller/build/z1_ctrl"));
+    if (!err.isEmpty()) {
+      link_.close();
+      emit notice(err);
+      return false;
+    }
+    startup_.start(5000);
+  }
+#else
+  Q_UNUSED(manageLocal)
+#endif
   QSettings().setValue("linkHost", host);
   emit linkChanged();
   return true;
@@ -266,6 +305,10 @@ void Controller::disconnectLink() {
     return;
   link_.release();
   link_.close();
+#ifdef Q_OS_LINUX
+  startup_.stop();
+  local_.stop();
+#endif
   emit linkChanged();
 }
 
@@ -309,6 +352,12 @@ bool Controller::controlling() const { return link_.inControl(); }
 
 QString Controller::linkStatus() const {
   using P = Z1Link::Phase;
+#ifdef Q_OS_LINUX
+  if (linkStopping())
+    return QStringLiteral("Stopping z1_ctrl…");
+  if (startup_.isActive())
+    return QStringLiteral("Waiting for z1_ctrl…");
+#endif
   if (link_.phase() == P::Off)
     return QStringLiteral("Not connected");
   if (!link_.alive())

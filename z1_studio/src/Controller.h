@@ -22,6 +22,7 @@
 
 #include "CartesianJog.h"
 #include "Kinematics.h"
+#include "LocalController.h"
 #include "RailLink.h"
 #include "TrajFile.h"
 #include "Z1Link.h"
@@ -39,6 +40,7 @@ class Controller : public QObject {
   Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
   // live link
   Q_PROPERTY(QString linkHost READ linkHost NOTIFY linkChanged)
+  Q_PROPERTY(bool linkStopping READ linkStopping NOTIFY linkChanged)
   Q_PROPERTY(bool linkOpen READ linkOpen NOTIFY linkChanged)
   Q_PROPERTY(bool linkAlive READ linkAlive NOTIFY linkChanged)
   Q_PROPERTY(bool controlling READ controlling NOTIFY linkChanged)
@@ -116,7 +118,8 @@ public:
   void setLive(bool on);
 
   // --- live link ---
-  Q_INVOKABLE bool connectLink(const QString &host);
+  Q_INVOKABLE bool connectLink(const QString &host, bool manageLocal = true);
+  bool linkStopping() const;
   Q_INVOKABLE void disconnectLink();
   QString linkHost() const { return link_.host(); }
   bool linkOpen() const { return link_.phase() != Z1Link::Phase::Off; }
@@ -213,6 +216,10 @@ private:
   qint64 steps_ = 0;
 
   Z1Link link_;
+#ifdef Q_OS_LINUX
+  LocalController local_;
+  QTimer startup_;
+#endif
   bool lastAlive_ = false;
 
   bool recording_ = false;

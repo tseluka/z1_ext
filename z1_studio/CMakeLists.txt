@@ -15,6 +15,7 @@ qt_add_executable(z1_studio WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/CartesianJog.cpp src/CartesianJog.h
     src/Controller.cpp src/Controller.h
+    src/LocalController.cpp src/LocalController.h
     src/Kinematics.cpp src/Kinematics.h
     src/KeyJog.cpp src/KeyJog.h
     src/PadJog.cpp src/PadJog.h
@@ -91,9 +92,16 @@ if(Z1_STUDIO_TESTS)
     target_compile_definitions(z1_studio_linktest PRIVATE _USE_MATH_DEFINES)
     target_link_libraries(z1_studio_linktest PRIVATE Qt6::Core Qt6::Network)
     if(UNIX)
-        qt_add_executable(z1_studio_padtest tests/padtest.cpp
-            src/Controller.cpp src/CartesianJog.cpp src/Kinematics.cpp src/TrajFile.cpp
-            src/Z1Link.cpp src/RailLink.cpp src/PadJog.cpp)
+        set(controller_sources src/Controller.cpp src/LocalController.cpp src/CartesianJog.cpp
+            src/Kinematics.cpp src/TrajFile.cpp src/Z1Link.cpp src/RailLink.cpp)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            qt_add_executable(z1_studio_localtest tests/localtest.cpp ${controller_sources})
+            target_include_directories(z1_studio_localtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+            # Relative to the test's temporary directory, isolated from the real controller.
+            target_compile_definitions(z1_studio_localtest PRIVATE Z1_STUDIO_SOURCE_DIR="studio")
+            target_link_libraries(z1_studio_localtest PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
+        endif()
+        qt_add_executable(z1_studio_padtest tests/padtest.cpp ${controller_sources} src/PadJog.cpp)
         target_include_directories(z1_studio_padtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
         target_compile_definitions(z1_studio_padtest PRIVATE _USE_MATH_DEFINES
             Z1_STUDIO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
