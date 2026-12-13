@@ -1,0 +1,372 @@
+<?xml version="1.0"?>
+
+<!-- Copy of unitree_ros robots/z1_description/xacro/robot.xacro (commit fa9b011d),
+     with the arm mounted on the DIY camera slider carriage (cad/tools/gen_slider_xacro.py)
+     instead of fixed to world. -->
+<robot name="z1_description" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:include filename="$(find z1_description)/xacro/const.xacro"/>
+    <xacro:include filename="$(find z1_description)/xacro/gazebo.xacro"/>
+    <xacro:include filename="$(find z1_description)/xacro/transmission.xacro"/>
+
+    <xacro:arg name="UnitreeGripper" default="false"/>
+    <!-- Test switch: multiplies every link's mass and inertia (arm + slider). 1.0 = real values. -->
+    <xacro:arg name="mass_scale" default="1.0"/>
+    <xacro:property name="mass_scale" value="$(arg mass_scale)"/>
+
+
+    <!-- anchored:=true  bolts the slider's feet to the floor (like z1_on_rail.xacro).
+         anchored:=false leaves it free-standing on its two foot boards, so tipping / sliding
+         caused by the arm is simulated. -->
+    <xacro:arg name="anchored" default="true"/>
+
+    <!-- ===== z1_ext: camera slider (only change vs. upstream robot.xacro) ===== -->
+    <xacro:include filename="$(find z1_ext_gazebo)/urdf/slider.xacro"/>
+
+    <xacro:if value="$(arg anchored)">
+        <link name="world"/>
+        <!-- slider_base frame is already on the floor (underside of the foot boards) -->
+        <joint name="rail_static_joint" type="fixed">
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <parent link="world"/>
+            <child link="slider_base"/>
+        </joint>
+    </xacro:if>
+
+    <!-- Carriage on 608 rollers riding the two copper tubes; the joint is ideal (no tube bending,
+         roller play or belt stretch). Name stays rail_joint so sim_ctrl / RailTeleop work as is.
+         Drive (assumed, not in the CAD): NEMA 17 ~0.40 N*m holding torque on a GT2 20T pulley
+         (pitch radius 6.37 mm) -> 0.40 / 0.00637 = 63 N; 0.4 m/s = 600 rpm x 40 mm/rev.
+         friction/damping: rolling bearings on copper, guesses until measured. -->
+    <joint name="rail_joint" type="prismatic">
+        <origin rpy="0 0 0" xyz="0 0 ${slider_joint_z}"/>
+        <parent link="slider_base"/>
+        <child link="carriage"/>
+        <axis xyz="1 0 0"/>
+        <dynamics damping="5.0" friction="3.0"/>
+        <limit lower="${-slider_half_travel}" upper="${slider_half_travel}" effort="63.0" velocity="0.4"/>
+    </joint>
+
+    <transmission name="RailTrans">
+        <type>transmission_interface/SimpleTransmission</type>
+        <joint name="rail_joint">
+            <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+        </joint>
+        <actuator name="RailActuator">
+            <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+            <mechanicalReduction>1</mechanicalReduction>
+        </actuator>
+    </transmission>
+
+    <!-- Lets the arm's self-colliding links (link04-06, gripper) hit the slider. -->
+    <gazebo reference="slider_base">
+        <self_collide>true</self_collide>
+        <mu1>0.5</mu1><mu2>0.5</mu2>   <!-- wood on floor -->
+    </gazebo>
+
+    <!-- Arm base bolted on the centre of the 4-hole top plate (Body001). -->
+    <joint name="base_static_joint" type="fixed">
+        <origin rpy="0 0 0" xyz="0 0 0"/>
+        <parent link="carriage"/>
+        <child link="link00"/>
+    </joint>
+    <!-- ===== end z1_ext ===== -->
+
+    <link name="link00">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link00.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder length="${motor_height}" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="0 0 0" xyz="0 0 ${motor_height/2.0}"/>
+        </collision>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L00_ComX} ${L00_ComY} ${L00_ComZ}"/>
+            <mass value="${mass_scale*L00_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L00_Ixx}" ixy="${mass_scale*L00_Ixy}" ixz="${mass_scale*L00_Ixz}"
+                iyy="${mass_scale*L00_Iyy}" iyz="${mass_scale*L00_Iyz}"
+                izz="${mass_scale*L00_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint1" type="revolute">
+        <origin rpy="0 0 0" xyz="0 0 0.0585"/>
+        <parent link="link00"/>
+        <child link="link01"/>
+        <axis xyz="0 0 1"/>
+        <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+        <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${joint1_PositionMin}" upper="${joint1_PositionMax}"/>
+    </joint>
+
+    <link name="link01">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link01.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L01_ComX} ${L01_ComY} ${L01_ComZ}"/>
+            <mass value="${mass_scale*L01_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L01_Ixx}" ixy="${mass_scale*L01_Ixy}" ixz="${mass_scale*L01_Ixz}"
+                iyy="${mass_scale*L01_Iyy}" iyz="${mass_scale*L01_Iyz}"
+                izz="${mass_scale*L01_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint2" type="revolute">
+        <origin rpy="0 0 0" xyz="0 0 0.045"/>
+        <parent link="link01"/>
+        <child link="link02"/>
+        <axis xyz="0 1 0"/>
+        <dynamics damping="${2*jointDamping}" friction="${2*jointFriction}"/>
+        <limit effort="${2*torqueMax}" velocity="${velocityMax}" lower="${joint2_PositionMin}" upper="${joint2_PositionMax}"/>
+    </joint>
+
+    <link name="link02">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link02.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder length="${2.0*motor_height}" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="${PI/2.0} 0 0" xyz="0 0 0"/>
+        </collision>
+        <collision>
+            <geometry>
+                <cylinder length="${arm1_height}" radius="${arm1_diameter}"/>
+            </geometry>
+            <origin rpy="0 ${PI/2.0} 0" xyz="${-0.045-arm1_height/2.0} 0 0"/>
+        </collision>
+        <collision>
+            <geometry>
+                <cylinder length="${motor_height}" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="${PI/2.0} 0 0" xyz="-0.35 0 0"/>
+        </collision>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L02_ComX} ${L02_ComY} ${L02_ComZ}"/>
+            <mass value="${mass_scale*L02_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L02_Ixx}" ixy="${mass_scale*L02_Ixy}" ixz="${mass_scale*L02_Ixz}"
+                iyy="${mass_scale*L02_Iyy}" iyz="${mass_scale*L02_Iyz}"
+                izz="${mass_scale*L02_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint3" type="revolute">
+        <origin rpy="0 0 0" xyz="-0.35 0 0"/>
+        <parent link="link02"/>
+        <child link="link03"/>
+        <axis xyz="0 1 0"/>
+        <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+        <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${joint3_PositionMin}" upper="${joint3_PositionMax}"/>
+    </joint>
+
+    <link name="link03">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link03.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder length="${arm2_height-0.01}" radius="${arm2_diameter}"/>
+            </geometry>
+            <origin rpy="0 ${PI/2.0} 0" xyz="${0.065+arm2_height/2.0} 0 0.055"/>
+        </collision>
+        <collision>
+            <geometry>
+                <cylinder length="0.059" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="0 ${PI/2.0} ${PI/2.0}" xyz="${0.065+0.185-0.059/2.0} 0 0.055"/>
+        </collision>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L03_ComX} ${L03_ComY} ${L03_ComZ}"/>
+            <mass value="${mass_scale*L03_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L03_Ixx}" ixy="${mass_scale*L03_Ixy}" ixz="${mass_scale*L03_Ixz}"
+                iyy="${mass_scale*L03_Iyy}" iyz="${mass_scale*L03_Iyz}"
+                izz="${mass_scale*L03_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint4" type="revolute">
+        <origin rpy="0 0 0" xyz="0.218 0 0.057"/>
+        <parent link="link03"/>
+        <child link="link04"/>
+        <axis xyz="0 1 0"/>
+        <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+        <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${joint4_PositionMin}" upper="${joint4_PositionMax}"/>
+    </joint>
+
+    <link name="link04">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link04.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder length="${motor_height + 2*0.008}" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="0 0 0" xyz="0.072 0 0"/>
+        </collision>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L04_ComX} ${L04_ComY} ${L04_ComZ}"/>
+            <mass value="${mass_scale*L04_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L04_Ixx}" ixy="${mass_scale*L04_Ixy}" ixz="${mass_scale*L04_Ixz}"
+                iyy="${mass_scale*L04_Iyy}" iyz="${mass_scale*L04_Iyz}"
+                izz="${mass_scale*L04_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint5" type="revolute">
+        <origin rpy="0 0 0" xyz="0.07 0.0 0.0"/>
+        <parent link="link04"/>
+        <child link="link05"/>
+        <axis xyz="0 0 1"/>
+        <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+        <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${joint5_PositionMin}" upper="${joint5_PositionMax}"/>
+    </joint>
+
+    <link name="link05">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link05.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L05_ComX} ${L05_ComY} ${L05_ComZ}"/>
+            <mass value="${mass_scale*L05_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L05_Ixx}" ixy="${mass_scale*L05_Ixy}" ixz="${mass_scale*L05_Ixz}"
+                iyy="${mass_scale*L05_Iyy}" iyz="${mass_scale*L05_Iyz}"
+                izz="${mass_scale*L05_Izz}"/>
+        </inertial>
+    </link>
+
+    <joint name="joint6" type="revolute">
+        <origin rpy="0 0 0" xyz="0.0492 0.0 0.0"/>
+        <parent link="link05"/>
+        <child link="link06"/>
+        <axis xyz="1 0 0"/>
+        <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+        <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${joint6_PositionMin}" upper="${joint6_PositionMax}"/>
+    </joint>
+
+    <link name="link06">
+        <visual>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+            <geometry>
+                <mesh filename="package://z1_description/meshes/visual/z1_Link06.dae" scale="1 1 1"/>
+            </geometry>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder length="${motor_height}" radius="${motor_diameter}"/>
+            </geometry>
+            <origin rpy="0 ${PI/2.0} 0" xyz="${motor_height/2.0} 0 0"/>
+        </collision>
+        <inertial>
+            <origin rpy="0 0 0" xyz="${L06_ComX} ${L06_ComY} ${L06_ComZ}"/>
+            <mass value="${mass_scale*L06_Mass}"/>
+            <inertia
+                ixx="${mass_scale*L06_Ixx}" ixy="${mass_scale*L06_Ixy}" ixz="${mass_scale*L06_Ixz}"
+                iyy="${mass_scale*L06_Iyy}" iyz="${mass_scale*L06_Iyz}"
+                izz="${mass_scale*L06_Izz}"/>
+        </inertial>
+    </link>
+
+    <xacro:if value="$(arg UnitreeGripper)">
+        <joint name="gripperStator" type="fixed">
+            <origin rpy="0 0 0" xyz="0.051 0.0 0.0"/>
+            <parent link="link06"/>
+            <child link="gripperStator"/>
+        </joint>
+
+        <link name="gripperStator">
+            <visual>
+                <geometry>
+                    <mesh filename="package://z1_description/meshes/visual/z1_GripperStator.dae" scale="1 1 1"/>
+                </geometry>
+            </visual>
+            <collision>
+                <geometry>
+                    <mesh filename="package://z1_description/meshes/collision/z1_GripperStator.STL" scale="1 1 1"/>
+                </geometry>
+            </collision>
+            <inertial>
+                <origin rpy="0 0 0" xyz="${GripperStator_ComX} ${GripperStator_ComY} ${GripperStator_ComZ}"/>
+                <mass value="${mass_scale*GripperStator_Mass}"/>
+                <inertia
+                    ixx="${mass_scale*GripperStator_Ixx}" ixy="${mass_scale*GripperStator_Ixy}" ixz="${mass_scale*GripperStator_Ixz}"
+                    iyy="${mass_scale*GripperStator_Iyy}" iyz="${mass_scale*GripperStator_Iyz}"
+                    izz="${mass_scale*GripperStator_Izz}"/>
+            </inertial>
+        </link>
+
+        <joint name="jointGripper" type="revolute">
+            <origin rpy="0 0 0" xyz="0.049 0.0 0"/>
+            <parent link="gripperStator"/>
+            <child link="gripperMover"/>
+            <axis xyz="0 1 0"/>
+            <dynamics damping="${jointDamping}" friction="${jointFriction}"/>
+            <limit effort="${torqueMax}" velocity="${velocityMax}" lower="${Gripper_PositionMin}" upper="${Gripper_PositionMax}"/>
+        </joint>
+
+        <link name="gripperMover">
+            <visual>
+                <geometry>
+                    <mesh filename="package://z1_description/meshes/visual/z1_GripperMover.dae" scale="1 1 1"/>
+                </geometry>
+            </visual>
+            <collision>
+                <geometry>
+                    <mesh filename="package://z1_description/meshes/collision/z1_GripperMover.STL" scale="1 1 1"/>
+                </geometry>
+            </collision>
+            <inertial>
+                <origin rpy="0 0 0" xyz="${GripperMover_ComX} ${GripperMover_ComY} ${GripperMover_ComZ}"/>
+                <mass value="${mass_scale*GripperMover_Mass}"/>
+                <inertia
+                    ixx="${mass_scale*GripperMover_Ixx}" ixy="${mass_scale*GripperMover_Ixy}" ixz="${mass_scale*GripperMover_Ixz}"
+                    iyy="${mass_scale*GripperMover_Iyy}" iyz="${mass_scale*GripperMover_Iyz}"
+                    izz="${mass_scale*GripperMover_Izz}"/>
+            </inertial>
+        </link>
+
+        <xacro:motorTransmission name="Gripper"/>
+
+        <gazebo reference="gripperStator">
+            <self_collide>true</self_collide>
+        </gazebo>
+
+        <gazebo reference="gripperMover">
+            <self_collide>true</self_collide>
+        </gazebo>
+    </xacro:if>
+
+    <xacro:motorTransmission name="1"/>
+    <xacro:motorTransmission name="2"/>
+    <xacro:motorTransmission name="3"/>
+    <xacro:motorTransmission name="4"/>
+    <xacro:motorTransmission name="5"/>
+    <xacro:motorTransmission name="6"/>
+
+</robot>

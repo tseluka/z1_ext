@@ -1,0 +1,10 @@
+# Loaded on top of z1_description/config/robot_control.yaml (urdf/z1_on_slider.xacro).
+# Command: /z1_gazebo/rail_controller/command (std_msgs/Float64, metres, -0.39 .. 0.39).
+# Stands in for an open-loop NEMA 17 on a GT2 20T belt: stiff position hold, force capped by
+# the rail_joint effort limit (63 N). Same stiffness as rail_control.yaml (stable at the 0.2 ms
+# step); d ~ 0.7 critical for ~5.5 kg moving (0.62 kg carriage + arm with gripper).
+z1_gazebo:
+    rail_controller:
+        type: effort_controllers/JointPositionController
+        joint: rail_joint
+        pid: {p: 60000.0, i: 0.0, d: 800.0}

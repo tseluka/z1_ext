@@ -1,0 +1,63 @@
+<launch>
+    <!-- Same as z1_rail.launch, but the arm sits on the DIY camera slider
+         (urdf/z1_on_slider.xacro, generated from Slider.FCStd by cad/tools/gen_slider_xacro.py).
+         Slider: /z1_gazebo/rail_controller/command  (std_msgs/Float64, metres, -0.39 .. 0.39)
+         anchored:=false  -> slider stands free on its foot boards (tipping is simulated). -->
+    <arg name="paused" default="true"/>
+    <arg name="gui" default="true"/>
+    <arg name="headless" default="false"/>
+    <arg name="debug" default="false"/>
+    <arg name="UnitreeGripperYN" default="true"/>
+    <!-- Stress test: scale all link masses/inertias (e.g. mass_scale:=50). 1.0 = real values. -->
+    <arg name="mass_scale" default="1.0"/>
+    <!-- sim_ctrl k runs in a console in the Gazebo window; sim_ctrl:=false to start it yourself -->
+    <arg name="sim_ctrl" default="true"/>
+    <arg name="anchored" default="true"/>
+
+    <!-- RailTeleop (inside sim_ctrl, node /z1_controller): this slider has no limit switch, so
+         calibration (=) homes to a virtual one 5 mm before the - hard limit. -->
+    <param name="/z1_controller/rail_lower" value="-0.37"/>
+    <param name="/z1_controller/rail_upper" value="0.37"/>
+    <param name="/z1_controller/rail_switch_pos" value="-0.385"/>
+    <param name="/z1_controller/rail_speed" value="0.15"/>
+
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+        <arg name="world_name" value="$(find z1_ext_gazebo)/worlds/z1_rail.world"/>
+        <arg name="debug" value="$(arg debug)"/>
+        <arg name="gui" value="false"/>  <!-- gzclient comes from include/z1_gui.launch -->
+        <arg name="paused" value="$(arg paused)"/>
+        <arg name="use_sim_time" value="true"/>
+        <arg name="headless" value="$(arg headless)"/>
+    </include>
+    <include file="$(find z1_ext_gazebo)/launch/include/z1_gui.launch">
+        <arg name="gui" value="$(arg gui)"/>
+        <arg name="sim_ctrl" value="$(arg sim_ctrl)"/>
+    </include>
+
+    <param name="robot_description"
+           command="$(find xacro)/xacro --inorder '$(find z1_ext_gazebo)/urdf/z1_on_slider.xacro'
+           UnitreeGripper:=$(arg UnitreeGripperYN) mass_scale:=$(arg mass_scale) anchored:=$(arg anchored)"/>
+
+    <!-- model name must stay z1_gazebo: sim_ctrl talks to /z1_gazebo/... topics.
+         slider_base's frame is on the floor, so spawn at the origin. -->
+    <node pkg="gazebo_ros" type="spawn_model" name="urdf_spawner" respawn="false" output="screen"
+          args="-urdf -model z1_gazebo -param robot_description -unpause"/>
+
+    <rosparam file="$(find z1_description)/config/robot_control.yaml" command="load"/>
+    <rosparam file="$(find z1_ext_gazebo)/config/slider_control.yaml" command="load"/>
+
+    <node pkg="controller_manager" type="spawner" name="controller_spawner" respawn="false"
+          output="screen" ns="/z1_gazebo" unless="$(arg UnitreeGripperYN)"
+          args="joint_state_controller Joint01_controller Joint02_controller Joint03_controller
+                Joint04_controller Joint05_controller Joint06_controller rail_controller"/>
+    <node pkg="controller_manager" type="spawner" name="controller_spawner" respawn="false"
+          output="screen" ns="/z1_gazebo" if="$(arg UnitreeGripperYN)"
+          args="joint_state_controller Joint01_controller Joint02_controller Joint03_controller
+                Joint04_controller Joint05_controller Joint06_controller gripper_controller
+                rail_controller"/>
+
+    <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher"
+          respawn="false" output="screen">
+        <remap from="/joint_states" to="/z1_gazebo/joint_states"/>
+    </node>
+</launch>

@@ -1,0 +1,80 @@
+{
+  "source": "/home/luke/Downloads/DIY_Camera_Slider (1)/Slider.FCStd",
+  "frames_mm_freecad_global": {
+    "slider_base": [
+      501.9320942432936,
+      -81.30068510264016,
+      17.36571041477474
+    ],
+    "carriage_saved": [
+      378.6320942432936,
+      -81.30068510264016,
+      118.49999999999997
+    ]
+  },
+  "rail_joint_origin_m": [
+    0.0,
+    0.0,
+    0.10113428958522523
+  ],
+  "travel_m": {
+    "free_neg": 0.2716,
+    "free_pos": 0.5182000000000001,
+    "mid_shift": 0.12330000000000002,
+    "hard_limit": 0.3899
+  },
+  "slider_base": {
+    "mass": 2.08906053676581,
+    "com_m": [
+      0.07347310382485338,
+      -0.001013390291478056,
+      0.06152462842882541
+    ],
+    "inertia": {
+      "ixx": 0.004947466453616357,
+      "ixy": 0.0008438909428060729,
+      "ixz": -0.00039712849473741907,
+      "iyy": 0.2742104931963721,
+      "iyz": -3.3225229387064744e-05,
+      "izz": 0.27726199626946985
+    },
+    "by_material_kg": {
+      "copper": 1.1822,
+      "wood": 0.5146,
+      "steel": 0.1073,
+      "motor": 0.28,
+      "aluminium": 0.0049
+    }
+  },
+  "carriage": {
+    "mass": 0.6214645363652255,
+    "com_m": [
+      1.4125734387329966e-10,
+      -2.2278575372043144e-05,
+      -0.032773390782049897
+    ],
+    "inertia": {
+      "ixx": 0.002451350201215734,
+      "ixy": 9.759678701884215e-10,
+      "ixz": 1.946039134888981e-12,
+      "iyy": 0.0015826093230247842,
+      "iyz": -4.718453392722835e-07,
+      "izz": 0.0033310738569454984
+    },
+    "by_material_kg": {
+      "wood": 0.2718,
+      "steel": 0.3496
+    }
+  },
+  "mesh_facets": {
+    "slider_base_aluminium.stl": 4736,
+    "slider_base_copper.stl": 672,
+    "slider_base_motor.stl": 9396,
+    "slider_base_steel.stl": 14088,
+    "slider_base_wood.stl": 2972,
+    "carriage_steel.stl": 103680,
+    "carriage_wood.stl": 2432,
+    "slider_base_collision.stl": 14608,
+    "carriage_collision.stl": 36910
+  }
+}
