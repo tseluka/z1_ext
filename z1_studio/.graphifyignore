@@ -1,0 +1,12 @@
+build*/
+dist/
+graphify-out/
+.cache/
+.aws/
+.agents/
+.codex/
+.env*
+*.pem
+*.key
+*.z1m
+tools/graphify_studio.py
