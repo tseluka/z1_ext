@@ -8,6 +8,7 @@
 #include <QUrl>
 #include <QtMath>
 
+#include <algorithm>
 #include <cmath>
 
 namespace z1 {
@@ -75,7 +76,7 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
   connect(&link_, &Z1Link::stateReceived, &startup_, &QTimer::stop);
   connect(&startup_, &QTimer::timeout, this, [this] {
     disconnectLink();
-    emit notice(QStringLiteral("No arm state from z1_ctrl after 5 seconds"));
+    emit notice(QCoreApplication::translate("Studio", "No arm state from z1_ctrl after 5 seconds"));
   });
   connect(&local_, &LocalController::ended, this, [this](const QString &error) {
     if (!error.isEmpty()) {
@@ -88,7 +89,7 @@ Controller::Controller(const QString &assetsDir, QObject *parent)
   connect(&rail_, &RailLink::changed, this, &Controller::railChanged);
   connect(&rail_, &RailLink::lost, this, &Controller::notice);
   connect(&rail_, &RailLink::line, this, [this](const QString &t) {
-    emit notice(QStringLiteral("Rail: ") + t);
+    emit notice(QCoreApplication::translate("Studio", "Rail: ") + t);
   });
   timer_.setTimerType(Qt::PreciseTimer);
   timer_.setInterval(4);
@@ -129,7 +130,7 @@ double Controller::dofMax(int d) const {
 double Controller::clampDof(int d, double v) const { return qBound(dofMin(d), v, dofMax(d)); }
 
 void Controller::setDofTarget(int d, double v) {
-  if (d < 0 || d >= DofCount || playing_)
+  if (d < 0 || d >= DofCount || inputLocked())
     return;
   if (d != Rail && controllerBusy())
     return;   // the arm isn't ours: the model follows it
@@ -137,14 +138,14 @@ void Controller::setDofTarget(int d, double v) {
 }
 
 void Controller::dragDofTo(int d, double v) {
-  if (d < 0 || d >= DofCount)
+  if (inputLocked() || d < 0 || d >= DofCount)
     return;
   braking_[d] = false;
   setDofTarget(d, v);
 }
 
 void Controller::stopDof(int d) {
-  if (d < 0 || d >= DofCount || playing_)
+  if (d < 0 || d >= DofCount || inputLocked())
     return;
   if (d != Rail && controllerBusy())
     return;
@@ -154,7 +155,7 @@ void Controller::stopDof(int d) {
 }
 
 void Controller::resetDof(int d) {
-  if (d < 0 || d >= DofCount)
+  if (inputLocked() || d < 0 || d >= DofCount)
     return;
   jog_[d] = 0;          // a held key or a brake point would override the new target
   braking_[d] = false;
@@ -162,7 +163,7 @@ void Controller::resetDof(int d) {
 }
 
 void Controller::jog(int d, int dir, int source) {
-  if (d < 0 || d >= DofCount || source < 0 || source >= JogSourceCount)
+  if ((inputLocked() && dir != 0) || d < 0 || d >= DofCount || source < 0 || source >= JogSourceCount)
     return;
   jogSrc_[source][d] = dir > 0 ? 1 : dir < 0 ? -1 : 0;
   dir = 0;
@@ -176,7 +177,7 @@ void Controller::jog(int d, int dir, int source) {
     stopDof(d);
     return;
   }
-  if (playing_ || (d != Rail && controllerBusy()))
+  if (d != Rail && controllerBusy())
     return;
   jog_[d] = dir;
   braking_[d] = false;
@@ -186,7 +187,7 @@ void Controller::jog(int d, int dir, int source) {
 void Controller::cartJog(int axis, int dir) {
   if (axis < 0 || axis >= CartesianJog::AxisCount)
     return;
-  if (dir != 0 && (playing_ || controllerBusy()))
+  if (dir != 0 && (inputLocked() || controllerBusy()))
     return;   // releases always go through
   if (dir != 0 && !cart_.active())
     cartWarned_ = false;
@@ -207,6 +208,7 @@ void Controller::home() {
 }
 
 void Controller::backToStart() {
+  if (inputLocked()) return;
   // Connected: z1_ctrl's own back-to-start. Otherwise: the model.
   if (!link_.inControl() || !link_.alive()) {
     home();
@@ -214,12 +216,12 @@ void Controller::backToStart() {
   }
   // z1_ctrl runs its own move; we take control back once it's done.
   link_.requestState(proto::ArmFSMState::BACKTOSTART, proto::ArmFSMState::INVALID, link_.inControl());
-  emit notice(QStringLiteral("Back to start (z1_ctrl)…"));
+  emit notice(QCoreApplication::translate("Studio", "Back to start (z1_ctrl)…"));
   emit linkChanged();
 }
 
 void Controller::calibrate(bool confirmed) {
-  if (playing_ || recording_)
+  if (inputLocked() || recording_)
     return;
   if (!link_.inControl() || !link_.alive()) {
     target_[Rail] = RAIL_CALIB;
@@ -240,7 +242,7 @@ void Controller::calibrate(bool confirmed) {
   else
     link_.requestState(proto::ArmFSMState::PASSIVE, proto::ArmFSMState::CALIBRATION);
   target_[Rail] = RAIL_CALIB;   // sim_ctrl homes its carriage on calibration too
-  emit notice(QStringLiteral("Calibration (z1_ctrl)…"));
+  emit notice(QCoreApplication::translate("Studio", "Calibration (z1_ctrl)…"));
   emit linkChanged();
 }
 
@@ -256,7 +258,7 @@ void Controller::setLive(bool on) {
   if (on == live_)
     return;
   if (recording_) {
-    emit notice(QStringLiteral("Stop recording before switching mode."));
+    emit notice(QCoreApplication::translate("Studio", "Stop recording before switching mode."));
     emit liveChanged();   // let the switch snap back
     return;
   }
@@ -277,6 +279,7 @@ bool Controller::connectLink(const QString &host, bool manageLocal) {
   if (linkOpen() || linkStopping())
     return false;
   QString err;
+  closeTake();
   if (!link_.open(host, &err)) {
     emit notice(err);
     emit linkChanged();
@@ -303,6 +306,8 @@ bool Controller::connectLink(const QString &host, bool manageLocal) {
 void Controller::disconnectLink() {
   if (link_.phase() == Z1Link::Phase::Off)
     return;
+  if (executing()) finishReplay();
+  closeTake();
   link_.release();
   link_.close();
 #ifdef Q_OS_LINUX
@@ -321,12 +326,12 @@ QString Controller::defaultRailPort() const {
 bool Controller::connectRail(const QString &port) {
   QString err;
   if (!rail_.open(port.trimmed(), &err)) {
-    emit notice(QStringLiteral("Rail: ") + err);
+    emit notice(QCoreApplication::translate("Studio", "Rail: ") + err);
     emit railChanged();
     return false;
   }
   QSettings().setValue("railPort", port.trimmed());
-  emit notice(QStringLiteral("Rail: %1 opened, waiting for the Uno to restart…").arg(port.trimmed()));
+  emit notice(QCoreApplication::translate("Studio", "Rail: %1 opened, waiting for the Uno to restart…").arg(port.trimmed()));
   return true;
 }
 
@@ -334,10 +339,10 @@ void Controller::disconnectRail() { rail_.close(); }
 
 // Connected = in control: called from onTimer whenever the link has state but isn't driving.
 void Controller::takeControl() {
-  closeTake();   // a preview playing into the arm would be a teach-repeat
-  // Start exactly where the arm is (arm_ is the measured pose; actual_ is the model until now).
+  const auto measured = link_.q();
+  // Use the latest feedback, even if no model step ran on this timer event.
   for (int d = J1; d < DofCount; ++d) {
-    q_[d] = target_[d] = actual_[d] = arm_[d];
+    q_[d] = target_[d] = actual_[d] = measured[d - J1];
     v_[d] = 0;
     jog_[d] = 0;
     braking_[d] = false;
@@ -350,27 +355,33 @@ void Controller::takeControl() {
 
 bool Controller::controlling() const { return link_.inControl(); }
 
+QString Controller::dofName(int d) const {
+  if (d == Rail) return QCoreApplication::translate("Studio", "Rail");
+  if (d == Gripper) return QCoreApplication::translate("Studio", "Gripper");
+  return Kinematics::dofName(d);
+}
+
 QString Controller::linkStatus() const {
   using P = Z1Link::Phase;
 #ifdef Q_OS_LINUX
   if (linkStopping())
-    return QStringLiteral("Stopping z1_ctrl…");
+    return QCoreApplication::translate("Studio", "Stopping z1_ctrl…");
   if (startup_.isActive())
-    return QStringLiteral("Waiting for z1_ctrl…");
+    return QCoreApplication::translate("Studio", "Waiting for z1_ctrl…");
 #endif
   if (link_.phase() == P::Off)
-    return QStringLiteral("Not connected");
+    return QCoreApplication::translate("Studio", "Not connected");
   if (!link_.alive())
-    return link_.hasState() ? QStringLiteral("No state from %1 (lost)").arg(link_.host())
-                            : QStringLiteral("Waiting for %1:8071…").arg(link_.host());
+    return link_.hasState() ? QCoreApplication::translate("Studio", "No state from %1 (lost)").arg(link_.host())
+                            : QCoreApplication::translate("Studio", "Waiting for %1:8071…").arg(link_.host());
   const QString arm = proto::stateName(link_.armState());
   switch (link_.phase()) {
-  case P::Mirror: return QStringLiteral("Taking control (%1)…").arg(arm);
-  case P::Request: return QStringLiteral("Requesting joint control (%1)…").arg(arm);
-  case P::Tracking: return QStringLiteral("Driving the arm (%1)").arg(arm);
-  case P::Holding: return QStringLiteral("Holding (%1)").arg(arm);
-  case P::Command: return QStringLiteral("Requesting a state change (%1)…").arg(arm);
-  case P::Resume: return QStringLiteral("Controller moving (%1), control resumes after").arg(arm);
+  case P::Mirror: return QCoreApplication::translate("Studio", "Taking control (%1)…").arg(arm);
+  case P::Request: return QCoreApplication::translate("Studio", "Requesting joint control (%1)…").arg(arm);
+  case P::Tracking: return QCoreApplication::translate("Studio", "Driving the arm (%1)").arg(arm);
+  case P::Holding: return QCoreApplication::translate("Studio", "Holding (%1)").arg(arm);
+  case P::Command: return QCoreApplication::translate("Studio", "Requesting a state change (%1)…").arg(arm);
+  case P::Resume: return QCoreApplication::translate("Studio", "Controller moving (%1), control resumes after").arg(arm);
   default: return {};
   }
 }
@@ -382,13 +393,17 @@ void Controller::onTimer() {
   const qint64 due = clock_.elapsed() / 4;
   if (due - steps_ > MAX_CATCH_UP)
     steps_ = due - MAX_CATCH_UP;
-  const bool wasPlaying = playing_;
+  // Never send a burst of overdue trajectory samples after a blocked GUI event loop.
+  if (executing() && steps_ < due)
+    steps_ = due - 1;
+  const bool wasPlaying = playing();
   while (steps_ < due) {
     step();
     ++steps_;
   }
-  rail_.drive(playing_ ? 0 : jog_[Rail]);   // the real carriage follows rail jogs only
-  if (link_.alive() && link_.phase() == Z1Link::Phase::Mirror)   // connected = in control
+  rail_.drive(inputLocked() ? 0 : jog_[Rail]);   // the real carriage follows rail jogs only
+  if (link_.alive() && (link_.phase() == Z1Link::Phase::Mirror ||
+      (link_.phase() == Z1Link::Phase::Holding && link_.armState() == proto::ArmFSMState::JOINTCTRL)))
     takeControl();
   if (link_.alive() != lastAlive_) {
     lastAlive_ = link_.alive();
@@ -398,7 +413,7 @@ void Controller::onTimer() {
     emit linkChanged();   // status text follows the arm's FSM state
   if (recording_)
     emit recordProgress();
-  if (playing_ || wasPlaying)
+  if (playing() || wasPlaying)
     emit playProgress();
   if (dirty_)
     updatePoses();
@@ -417,16 +432,21 @@ void Controller::step() {
     dirty_ = true;
   }
 
-  if (playing_) {
-    applyPlayRow(playIndex_);
+  if ((confirming() || executing()) && !tracking()) {
+    // Do not stream stale targets if the controller has left joint mode.
+    link_.release();
+    finishReplay(QCoreApplication::translate("Studio", "Replay interrupted. Check the connection and joint control."));
+  }
+  if (executing()) {
+    replayStep();
+  } else if (mode_ == Mode::Preview) {
+    showPreviewRow();
     if (++playIndex_ >= play_.arm.size()) {
-      playIndex_ = play_.arm.size() - 1;
-      playing_ = false;
-      for (int d = 0; d < DofCount; ++d)
-        v_[d] = 0;
+      --playIndex_;
+      mode_ = Mode::Paused;
       emit playbackChanged();
     }
-  } else {
+  } else if (!inputLocked()) {
     const bool follow = controllerBusy();
     // Gamepad Cartesian jog: owns J1..J6 while held and while ramping down.
     bool cart = false;
@@ -440,7 +460,7 @@ void Controller::step() {
       }
       if (blocked >= 0 && cart_.stalled() && !cartWarned_) {
         cartWarned_ = true;
-        emit notice(QStringLiteral("Can't move the tips that way from here: %1 is at its limit.")
+        emit notice(QCoreApplication::translate("Studio", "Can't move the tips that way from here: %1 is at its limit.")
                         .arg(dofName(blocked)));
       }
       dirty_ = true;
@@ -517,7 +537,7 @@ std::array<double, 7> Controller::armV() const {
 }
 
 void Controller::updatePoses() {
-  pose_ = kin_.forward(q_);
+  pose_ = kin_.forward(linkOpen() && previewVisible() ? previewQ_ : q_);
   if (link_.alive()) {
     arm_[Rail] = q_[Rail];   // no rail feedback over UDP
     ghostPose_ = kin_.forward(arm_);
@@ -531,10 +551,10 @@ void Controller::updatePoses() {
 
 // ------------------------------------------------------------------ recording
 void Controller::startRecording() {
-  if (recording_ || !ready_)
+  if (recording_ || !ready_ || inputLocked())
     return;
   if (live_ && !link_.alive()) {
-    emit notice(QStringLiteral("Teach IRL: connect to the arm first (recording saves the arm's measured motion)."));
+    emit notice(QCoreApplication::translate("Studio", "Teach IRL: connect to the arm first (recording saves the arm's measured motion)."));
     return;
   }
   closeTake();
@@ -550,7 +570,7 @@ void Controller::stopRecording() {
     return;
   recording_ = false;
   if (rec_.arm.size() < MIN_ROWS) {
-    emit notice(QStringLiteral("Take too short (%1 s), discarded.").arg(rec_.seconds(), 0, 'f', 2));
+    emit notice(QCoreApplication::translate("Studio", "Take too short (%1 s), discarded.").arg(rec_.seconds(), 0, 'f', 2));
     rec_ = Take();
   } else {
     pending_ = rec_;
@@ -593,10 +613,10 @@ void Controller::sampleRecording() {
 
 QString Controller::saveTake(const QString &name, bool overwrite) {
   if (pending_.arm.isEmpty())
-    return QStringLiteral("Nothing to save.");
+    return QCoreApplication::translate("Studio", "Nothing to save.");
   const QString n = name.trimmed();
   if (!trajfile::validName(n))
-    return QStringLiteral("Use letters, digits, _ and - only.");
+    return QCoreApplication::translate("Studio", "Use letters, digits, _ and - only.");
   if (!overwrite && QFile::exists(trajfile::armPath(takesDir_, n)))
     return QStringLiteral("exists");
   // Leave the rail file out when the carriage never moved.
@@ -612,11 +632,8 @@ QString Controller::saveTake(const QString &name, bool overwrite) {
   pending_ = Take();
   emit recordingChanged();
   refreshTakes();
-  QString msg = QStringLiteral("Saved Traj_%1.csv (%2 s). Replay on the arm: 2 → 8 → %1")
-                    .arg(n)
-                    .arg(t.seconds(), 0, 'f', 2);
-  if (n.size() > 10)
-    msg += QStringLiteral(" (SDK teachRepeat() only takes names up to 10 characters)");
+  const QString msg = QCoreApplication::translate("Studio", "Saved Traj_%1.csv (%2 s)")
+                          .arg(n).arg(t.seconds(), 0, 'f', 2);
   emit notice(msg);
   return {};
 }
@@ -627,8 +644,9 @@ void Controller::discardTake() {
 }
 
 void Controller::useTakesDir(const QString &dir, bool remember) {
-  if (dir.isEmpty() || dir == takesDir_)
+  if (dir.isEmpty() || dir == takesDir_ || executing() || confirming())
     return;
+  closeTake();
   takesDir_ = dir;
   if (remember)
     QSettings().setValue("takesDir", dir);
@@ -644,11 +662,7 @@ QString Controller::urlToPath(const QUrl &url) const { return url.toLocalFile();
 
 // ------------------------------------------------------------------ playback
 bool Controller::loadTake(const QString &name) {
-  if (link_.phase() != Z1Link::Phase::Off) {
-    emit notice(QStringLiteral("Disconnect to preview; on the arm use 2 → 8 → name."));
-    return false;
-  }
-  if (recording_)
+  if (recording_ || executing() || confirming() || !trajfile::validName(name))
     return false;
   Take t;
   QString err;
@@ -657,73 +671,212 @@ bool Controller::loadTake(const QString &name) {
     return false;
   }
   if (t.arm.isEmpty()) {
-    emit notice(QStringLiteral("Traj_%1.csv is empty.").arg(name));
+    emit notice(QCoreApplication::translate("Studio", "Traj_%1.csv is empty.").arg(name));
     return false;
   }
   play_ = t;
   loadedName_ = name;
   playIndex_ = 0;
-  playing_ = false;
-  applyPlayRow(0);
+  mode_ = Mode::Idle;
+  dirty_ = true;
+  if (!linkOpen())
+    showPreviewRow();
   emit playbackChanged();
   emit playProgress();
   return true;
 }
 
 void Controller::closeTake() {
-  if (loadedName_.isEmpty())
+  if (loadedName_.isEmpty() || executing())
     return;
   play_ = Take();
   loadedName_.clear();
-  playing_ = false;
+  mode_ = Mode::Idle;
   playIndex_ = 0;
-  for (int d = 0; d < DofCount; ++d) {
-    target_[d] = q_[d];
-    v_[d] = 0;
+  dirty_ = true;
+  if (!linkOpen()) {
+    target_ = q_;
+    v_.fill(0);
   }
   emit playbackChanged();
 }
 
 void Controller::play() {
-  if (loadedName_.isEmpty())
+  if (loadedName_.isEmpty() || executing() || confirming() || recording_)
     return;
   if (playIndex_ >= play_.arm.size() - 1)
     playIndex_ = 0;
-  for (int &j : jog_)
-    j = 0;
-  cart_.reset();
-  playing_ = true;
-  emit playbackChanged();
+  seek(playIndex_ * DT);
+  if (previewVisible()) {
+    mode_ = Mode::Preview;
+    emit playbackChanged();
+  }
 }
 
 void Controller::pause() {
-  playing_ = false;
+  if (mode_ != Mode::Preview) return;
+  mode_ = Mode::Paused;
+  emit playbackChanged();
+}
+
+void Controller::endPreview() {
+  if (!previewVisible()) return;
+  mode_ = Mode::Idle;
+  dirty_ = true;
   emit playbackChanged();
 }
 
 void Controller::seek(double seconds) {
-  if (loadedName_.isEmpty())
+  if (loadedName_.isEmpty() || executing() || confirming() || !std::isfinite(seconds))
     return;
+  if (!previewVisible()) {
+    if (linkOpen() && (target_ != q_ || cart_.active() || cart_.held() || controllerBusy() ||
+        std::any_of(v_.cbegin(), v_.cend(), [](double v) { return v != 0; }) ||
+        std::any_of(std::begin(jog_), std::end(jog_), [](int j) { return j != 0; }))) {
+      emit notice(QCoreApplication::translate("Studio", "Wait for motion to stop."));
+      return;
+    }
+    if (!linkOpen()) {
+      for (int &j : jog_) j = 0;
+      cart_.reset();
+    }
+    mode_ = Mode::Paused;
+  }
   playIndex_ = qBound(0, int(std::lround(seconds / DT)), int(play_.arm.size()) - 1);
-  applyPlayRow(playIndex_);
+  showPreviewRow();
+  emit playbackChanged();
   emit playProgress();
 }
 
-void Controller::applyPlayRow(int i) {
-  if (i < 0 || i >= play_.arm.size())
-    return;
-  const auto &r = play_.arm[i];
-  for (int j = 0; j < 6; ++j) {
-    q_[J1 + j] = target_[J1 + j] = r[j];
-    v_[J1 + j] = r[7 + j];
-  }
-  q_[Gripper] = target_[Gripper] = r[6];
-  v_[Gripper] = r[13];
-  if (i < play_.rail.size()) {
-    q_[Rail] = target_[Rail] = play_.rail[i][0];
-    v_[Rail] = play_.rail[i][1];
+void Controller::showPreviewRow() {
+  previewQ_ = q_;
+  for (int d = J1; d <= Gripper; ++d)
+    previewQ_[d] = play_.arm[playIndex_][d - J1];
+  if (playIndex_ < play_.rail.size())
+    previewQ_[Rail] = play_.rail[playIndex_][0];
+  if (!linkOpen()) {
+    q_ = target_ = previewQ_;
+    v_.fill(0);
   }
   dirty_ = true;
+}
+
+bool Controller::tracking() const {
+  return link_.alive() && link_.phase() == Z1Link::Phase::Tracking &&
+         link_.armState() == proto::ArmFSMState::JOINTCTRL;
+}
+
+QString Controller::trajectoryError() const {
+  if (play_.arm.size() < MIN_ROWS)
+    return QCoreApplication::translate("Studio", "Recording too short for arm playback.");
+  for (int i = 0; i < play_.arm.size(); ++i) {
+    const auto &row = play_.arm[i];
+    for (int j = 0; j < 7; ++j) {
+      const int d = J1 + j;
+      // CSV values are rounded to six decimals.
+      if (row[j] < dofMin(d) - 1e-6 || row[j] > dofMax(d) + 1e-6 ||
+          std::abs(row[j+7]) > VMAX[d] + 1e-6 ||
+          (i && std::abs(row[j] - play_.arm[i-1][j]) > VMAX[d] * DT + 1e-6))
+        return QCoreApplication::translate("Studio", "%1 exceeds playback limits at row %2.")
+            .arg(dofName(d)).arg(i + 1);
+    }
+  }
+  return {};
+}
+
+QString Controller::alignmentError() const {
+  if (!tracking())
+    return QCoreApplication::translate("Studio", "Waiting for joint control.");
+  const auto measured = link_.q();
+  const auto velocity = link_.dq();
+  QStringList offsets;
+  if (cart_.active() || cart_.held() || jog_[Rail] || v_[Rail] != 0 || target_[Rail] != q_[Rail])
+    return QCoreApplication::translate("Studio", "Wait for motion to stop.");
+  for (int j = 0; j < 7; ++j) {
+    const int d = J1 + j;
+    if (jog_[d] || v_[d] != 0 || target_[d] != q_[d] || !std::isfinite(q_[d]) ||
+        !std::isfinite(measured[j]) || !std::isfinite(velocity[j]) || std::abs(velocity[j]) > 0.05)
+      return QCoreApplication::translate("Studio", "Wait for motion to stop.");
+    const double start = play_.arm.first()[j];
+    if (std::abs(start - measured[j]) > 0.02 || std::abs(start - q_[d]) > 0.02)
+      offsets << QString("%1 → %2°").arg(dofName(d)).arg(qRadiansToDegrees(start), 0, 'f', 1);
+  }
+  return offsets.isEmpty() ? QString() :
+      QCoreApplication::translate("Studio", "Align to the first pose: %1").arg(offsets.join(", "));
+}
+
+void Controller::requestReplay() {
+  if (loadedName_.isEmpty() || recording_ || playing() || confirming() || !linkOpen())
+    return;
+  endPreview();
+  QString error = trajectoryError();
+  if (error.isEmpty()) error = alignmentError();
+  if (!error.isEmpty()) {
+    emit notice(error);
+    return;
+  }
+  mode_ = Mode::Confirm;
+  emit playbackChanged();
+}
+
+void Controller::confirmReplay(bool accepted) {
+  if (!confirming()) return;
+  const QString error = accepted ? alignmentError() : QString();
+  mode_ = Mode::Idle;
+  if (accepted && error.isEmpty()) {
+    startQ_ = armQ();
+    approachStep_ = 0;
+    playIndex_ = 0;
+    replayTick_.start();
+    mode_ = Mode::Executing;
+    emit playProgress();
+  }
+  emit playbackChanged();
+  if (!error.isEmpty()) emit notice(error);
+}
+
+void Controller::stopReplay() {
+  if (!executing()) return;
+  mode_ = Mode::Stopping;
+  v_.fill(0);
+  target_ = q_;
+  emit playbackChanged();
+}
+
+void Controller::finishReplay(const QString &error) {
+  v_.fill(0);
+  target_ = q_;
+  mode_ = error.isEmpty() ? Mode::Idle : Mode::Error;
+  emit playbackChanged();
+  if (!error.isEmpty()) emit notice(error);
+}
+
+void Controller::replayStep() {
+  if (replayTick_.elapsed() >= 40) {
+    finishReplay(QCoreApplication::translate("Studio", "Replay interrupted. Check the connection and joint control."));
+    return;
+  }
+  if (mode_ == Mode::Stopping) {
+    finishReplay();
+    return;
+  }
+  replayTick_.restart();
+  // Blend only the small residual alignment error over 160 ms before row zero.
+  constexpr int blendTicks = 40;
+  const bool blending = approachStep_ < blendTicks;
+  const double u = blending ? double(++approachStep_) / blendTicks : 1.0;
+  const auto &row = play_.arm[playIndex_];
+  for (int j = 0; j < 7; ++j) {
+    const int d = J1 + j;
+    const double delta = row[j] - startQ_[j];
+    q_[d] = target_[d] = clampDof(d, blending ? startQ_[j] + delta * u*u*(3 - 2*u) : row[j]);
+    v_[d] = blending ? delta * 6*u*(1-u) / (blendTicks * DT) : row[j+7];
+  }
+  dirty_ = true;
+  if (!blending && ++playIndex_ >= play_.arm.size()) {
+    --playIndex_;
+    finishReplay();
+  }
 }
 
 }  // namespace z1

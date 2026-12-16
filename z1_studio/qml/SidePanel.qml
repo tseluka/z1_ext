@@ -24,7 +24,7 @@ Rectangle {
         color: "#8a93a3"
         font.pixelSize: 11
         font.bold: true
-        font.capitalization: Font.AllUppercase
+        font.capitalization: Language.code === "ka" ? Font.MixedCase : Font.AllUppercase
         Layout.topMargin: 10
     }
 
@@ -57,11 +57,11 @@ Rectangle {
                         Layout.fillWidth: true
                         text: settings.host
                         enabled: !Studio.linkOpen && !Studio.linkStopping
-                        placeholderText: "controller IP"
+                        placeholderText: qsTr("controller IP")
                     }
                     Button {
                         enabled: !Studio.linkStopping
-                        text: Studio.linkOpen ? "Disconnect" : "Connect"
+                        text: Studio.linkOpen ? qsTr("Disconnect") : qsTr("Connect")
                         onClicked: {
                             if (Studio.linkOpen) {
                                 Studio.disconnectLink()
@@ -75,7 +75,7 @@ Rectangle {
                     id: external
                     visible: Qt.platform.os === "linux" && hostField.text.trim() === "127.0.0.1"
                     enabled: !Studio.linkOpen && !Studio.linkStopping
-                    text: "Use external controller"
+                    text: qsTr("Use external controller")
                     checked: settings.externalController
                     onToggled: settings.externalController = checked
                     palette.windowText: "#d6dae2"
@@ -86,21 +86,21 @@ Rectangle {
                         color: !Studio.linkOpen ? "#555" : !Studio.linkAlive ? "#d9a53d"
                              : Studio.controlling ? "#4caf50" : "#3d7bd9"
                     }
-                    Label { text: Studio.linkStatus; color: "#d6dae2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                    Label { objectName: "linkStatus"; text: Studio.linkStatus; color: "#d6dae2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
                 }
             }
 
-            // ------------------------------------------------ gamepad + real stepper rail (jk_stepper Uno)
+            // ------------------------------------------------ gamepad
             ColumnLayout {
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
                 Layout.fillWidth: true
                 spacing: 6
-                Section { text: "Gamepad and rail" }
+                Section { text: qsTr("Gamepad") }
                 RowLayout {
                     Rectangle { width: 10; height: 10; radius: 5; color: Pad.connected ? "#4caf50" : "#555" }
                     Label {
-                        text: Pad.connected ? Pad.name : "No gamepad"
+                        text: Pad.connected ? Pad.name : qsTr("No gamepad")
                         color: "#d6dae2"
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -110,11 +110,20 @@ Rectangle {
                         color: "#8a93a3"
                         HoverHandler { id: padHelpHover }
                         ToolTip.visible: padHelpHover.hovered
-                        ToolTip.text: "D-pad: x / y    face top / bottom: z\n"
-                                      + "hold L2: roll / pitch / yaw instead\n"
-                                      + "face left / right: gripper    L1 / R1: rail"
+                        ToolTip.text: qsTr("D-pad: x / y    face top / bottom: z\n")
+                                      + qsTr("hold L2: roll / pitch / yaw instead\n")
+                                      + qsTr("face left / right: gripper    L1 / R1: rail")
                     }
                 }
+            }
+
+            // ------------------------------------------------ rail
+            ColumnLayout {
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.fillWidth: true
+                spacing: 6
+                Section { text: qsTr("Rail") }
                 RowLayout {
                     ComboBox {
                         id: railPortBox
@@ -130,7 +139,7 @@ Rectangle {
                         }
                     }
                     Button {
-                        text: Studio.railOpen ? "Disconnect" : "Connect"
+                        text: Studio.railOpen ? qsTr("Disconnect") : qsTr("Connect")
                         onClicked: Studio.railOpen ? Studio.disconnectRail() : Studio.connectRail(railPortBox.editText)
                     }
                 }
@@ -140,9 +149,9 @@ Rectangle {
                         color: !Studio.railOpen ? "#555" : Studio.railReady ? "#4caf50" : "#d9a53d"
                     }
                     Label {
-                        text: !Studio.railOpen ? "Rail Uno not connected"
-                            : Studio.railReady ? "Rail Uno: L1 / R1 and z / x move the carriage"
-                            : "Rail Uno restarting…"
+                        text: !Studio.railOpen ? qsTr("No microcontroller connected")
+                            : Studio.railReady ? qsTr("Rail Uno: L1 / R1 and z / x move the carriage")
+                            : qsTr("Rail Uno restarting…")
                         color: "#d6dae2"
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
@@ -155,7 +164,7 @@ Rectangle {
                 Layout.leftMargin: 10
                 Layout.rightMargin: 10
                 spacing: 2
-                Section { text: "Joints"; Layout.leftMargin: 4 }
+                Section { text: qsTr("Joints"); Layout.leftMargin: 4 }
                 Repeater {
                     model: [1, 2, 3, 4, 5, 6, 7, 0]
                     DofRow {
@@ -164,17 +173,18 @@ Rectangle {
                         Layout.fillWidth: true
                         selected: panel.selectedDof === modelData
                         hovered: panel.hoverDof === modelData
-                        enabledForInput: !Studio.playing
+                        enabledForInput: !Studio.inputLocked
                         onPicked: panel.dofPicked(modelData)
                     }
                 }
                 RowLayout {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    Label { text: "Speed"; color: "#d6dae2"; Layout.preferredWidth: 54 }
+                    Label { text: qsTr("Speed"); color: "#d6dae2"; Layout.preferredWidth: Language.code === "ka" ? 80 : 54 }
                     RelativeSlider {
                         Layout.fillWidth: true
                         from: 0.05; to: 1.0
+                        enabled: !Studio.inputLocked
                         value: Studio.speedScale
                         onDragTo: (v) => Studio.speedScale = v
                     }
@@ -186,9 +196,9 @@ Rectangle {
                     }
                 }
                 Button {
-                    text: "Home (all joints 0)"
+                    text: qsTr("Home (all joints 0)")
                     Layout.leftMargin: 8
-                    enabled: !Studio.playing
+                    enabled: !Studio.inputLocked
                     onClicked: Studio.backToStart()
                 }
             }
@@ -198,13 +208,13 @@ Rectangle {
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
                 spacing: 6
-                Section { text: "Teach" }
+                Section { text: qsTr("Teach") }
                 RowLayout {
                     Button {
                         id: recButton
-                        text: Studio.recording ? "■  Stop recording" : "●  Start recording"
+                        text: Studio.recording ? qsTr("■  Stop recording") : qsTr("●  Start recording")
                         Layout.fillWidth: true
-                        enabled: Studio.recording || (!Studio.playing && (!Studio.live || Studio.linkAlive))
+                        enabled: Studio.recording || (!Studio.inputLocked && (!Studio.live || Studio.linkAlive))
                         palette.button: Studio.recording ? "#2e7d32" : "#c62828"
                         palette.buttonText: "white"
                         onClicked: {
@@ -227,7 +237,7 @@ Rectangle {
                 // Teach IRL: recording saves the real arm's measured motion; unchecked, the model's.
                 CheckBox {
                     id: irlBox
-                    text: "Teach IRL"
+                    text: qsTr("Teach IRL")
                     checked: Studio.live
                     enabled: !Studio.recording
                     onClicked: {
@@ -243,7 +253,7 @@ Rectangle {
                 Layout.rightMargin: 14
                 Layout.bottomMargin: 14
                 spacing: 6
-                Section { text: "Saved takes" }
+                Section { text: qsTr("Saved takes") }
                 RowLayout {
                     Label {
                         text: Studio.takesDir
@@ -252,7 +262,7 @@ Rectangle {
                         elide: Text.ElideMiddle
                         Layout.fillWidth: true
                     }
-                    Button { text: "Folder…"; onClicked: folderDialog.open() }
+                    Button { enabled: !Studio.executing; text: qsTr("Folder…"); onClicked: folderDialog.open() }
                     Button { text: "↻"; onClicked: Studio.refreshTakes() }
                 }
                 ListView {
@@ -267,12 +277,12 @@ Rectangle {
                         height: 30
                         text: modelData
                         highlighted: Studio.loadedTake === modelData
-                        enabled: !Studio.linkOpen && !Studio.recording
+                        enabled: !Studio.executing && !Studio.confirming && !Studio.recording
                         onClicked: Studio.loadTake(modelData)
                     }
                     Label {
                         visible: takeList.count === 0
-                        text: "No Traj_*.csv here yet."
+                        text: qsTr("No Traj_*.csv here yet.")
                         color: "#8a93a3"
                     }
                 }

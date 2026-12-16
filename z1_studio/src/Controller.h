@@ -7,7 +7,7 @@
 //   - connected: the arm's state (Z1Link) is shown as a ghost and, once it arrives, control is
 //     taken from the arm's pose (no jump) and the commanded pose is streamed to z1_ctrl /
 //     sim_ctrl; with Teach IRL, recording samples the arm's real state;
-//   - playback of a saved take (teach mode only) overrides the command row by row.
+//   - connected previews only affect rendering. Confirmed replay streams arm rows at 250 Hz.
 #pragma once
 
 #include <QElapsedTimer>
@@ -58,6 +58,10 @@ class Controller : public QObject {
   // playback
   Q_PROPERTY(QString loadedTake READ loadedTake NOTIFY playbackChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY playbackChanged)
+  Q_PROPERTY(bool executing READ executing NOTIFY playbackChanged)
+  Q_PROPERTY(bool confirming READ confirming NOTIFY playbackChanged)
+  Q_PROPERTY(bool previewVisible READ previewVisible NOTIFY playbackChanged)
+  Q_PROPERTY(bool inputLocked READ inputLocked NOTIFY playbackChanged)
   Q_PROPERTY(double playDuration READ playDuration NOTIFY playbackChanged)
   Q_PROPERTY(double playPosition READ playPosition NOTIFY playProgress)
 
@@ -82,7 +86,7 @@ public:
   Q_INVOKABLE QQuaternion linkRotation(int link, bool ghost = false) const;
 
   // --- degrees of freedom: 0 rail (m), 1..6 joints (rad), 7 gripper (rad) ---
-  Q_INVOKABLE QString dofName(int d) const { return Kinematics::dofName(d); }
+  Q_INVOKABLE QString dofName(int d) const;
   Q_INVOKABLE bool dofPrismatic(int d) const { return kin_.dofJoint(d).prismatic(); }
   Q_INVOKABLE double dofMin(int d) const;
   Q_INVOKABLE double dofMax(int d) const;
@@ -161,7 +165,15 @@ public:
   Q_INVOKABLE void pause();
   Q_INVOKABLE void seek(double seconds);
   QString loadedTake() const { return loadedName_; }
-  bool playing() const { return playing_; }
+  Q_INVOKABLE void requestReplay();
+  Q_INVOKABLE void confirmReplay(bool accepted);
+  Q_INVOKABLE void stopReplay();
+  Q_INVOKABLE void endPreview();
+  bool playing() const { return mode_ == Mode::Preview || executing(); }
+  bool executing() const { return mode_ == Mode::Executing || mode_ == Mode::Stopping; }
+  bool confirming() const { return mode_ == Mode::Confirm; }
+  bool previewVisible() const { return mode_ == Mode::Preview || mode_ == Mode::Paused; }
+  bool inputLocked() const { return executing() || confirming() || playing() || (linkOpen() && previewVisible()); }
   double playDuration() const { return play_.seconds(); }
   double playPosition() const { return playIndex_ * DT; }
 
@@ -184,7 +196,12 @@ private:
   void onTimer();
   void takeControl();          // automatic once the connected arm reports state
   void step();                 // one 4 ms tick
-  void applyPlayRow(int i);
+  void showPreviewRow();
+  bool tracking() const;
+  QString alignmentError() const;
+  QString trajectoryError() const;
+  void replayStep();
+  void finishReplay(const QString &error = {});
   void sampleRecording();
   void updatePoses();
   double clampDof(int d, double v) const;
@@ -231,7 +248,12 @@ private:
 
   Take play_;
   QString loadedName_;
-  bool playing_ = false;
+  enum class Mode { Idle, Preview, Paused, Confirm, Executing, Stopping, Error };
+  Mode mode_ = Mode::Idle;
+  QElapsedTimer replayTick_;
+  std::array<double, 7> startQ_{};
+  int approachStep_ = 0;
+  QVector<double> previewQ_;
   int playIndex_ = 0;
 };
 

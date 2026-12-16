@@ -28,7 +28,6 @@ struct Runner {
   Controller *studio;
   QString dir;
   int fails = 0;
-  bool j4Grabbable = true;
   QList<std::function<int()>> steps;   // each returns ms to wait before the next
 
   QPointF linkPoint(const char *link, const char *child, double t) {
@@ -66,8 +65,8 @@ struct Runner {
         onRelease();
     });
   }
-  void key(QEvent::Type type, int k, bool autoRepeat = false) {
-    QKeyEvent e(type, k, Qt::NoModifier, QString(), autoRepeat);
+  void key(QEvent::Type type, int k, bool autoRepeat = false, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QKeyEvent e(type, k, modifiers, QString(), autoRepeat);
     QCoreApplication::sendEvent(win, &e);
   }
   // hold a key for ms, with auto-repeat press/release pairs every 30 ms like a real keyboard
@@ -91,6 +90,13 @@ struct Runner {
     auto *it = findItem(win->contentItem(), name);
     return it ? it->mapToScene(QPointF(it->width() / 2, it->height() / 2)) : QPointF();
   }
+  void click(const QString &name) {
+    const QPointF center = itemCenter(name);
+    check(!center.isNull(), "found " + name);
+    if (center.isNull()) return;
+    mouse(QEvent::MouseButtonPress, center, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, center, Qt::NoButton);
+  }
   QPointF sliderCenter(int dof) {
     auto *sl = findItem(win->contentItem(), QString("dofSlider_%1").arg(dof));
     return sl ? sl->mapToScene(QPointF(sl->width() / 2, sl->height() / 2)) : QPointF();
@@ -103,6 +109,10 @@ struct Runner {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", qPrintable(what));
     std::fflush(stdout);
     fails += !ok;
+  }
+  bool driving() const {
+    return studio->controlling() &&
+           studio->linkStatus() == QCoreApplication::translate("Studio", "Driving the arm (%1)").arg("JOINTCTRL");
   }
   void shot(const QString &name) { win->grabWindow().save(QDir(dir).filePath(name)); }
 };
@@ -124,6 +134,45 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
   };
   auto moved = [r, before](int d) { return r->studio->dofValue(d) - before->at(d); };
 
+  // Exercise the real shortcut and restore the user's language before continuing.
+  r->steps << [r, snap] {
+    snap();
+    r->key(QEvent::KeyPress, Qt::Key_S, false, Qt::ControlModifier);
+    r->key(QEvent::KeyRelease, Qt::Key_S, false, Qt::ControlModifier);
+    return 200;
+  } << [r] {
+    auto *dialog = r->win->findChild<QObject *>("settingsDialog");
+    r->check(dialog && dialog->property("visible").toBool(), "Ctrl+S opens settings");
+    r->holdKey(Qt::Key_W, 150);
+    return 300;
+  } << [r, moved] {
+    r->check(std::abs(moved(J2)) < 1e-9, "settings blocks joint keys");
+    auto *dialog = r->win->findChild<QObject *>("settingsDialog");
+    auto *selector = r->win->findChild<QObject *>("languageSelector");
+    auto *status = r->win->findChild<QObject *>("linkStatus");
+    auto *rail = Runner::findItem(r->win->contentItem(), "dofName_0");
+    if (dialog && selector && status && rail) {
+      const int original = selector->property("currentIndex").toInt();
+      for (int index : {1 - original, original}) {
+        QMetaObject::invokeMethod(selector, "activated", Q_ARG(int, index));
+        r->check(dialog->property("title").toString() == (index ? "პარამეტრები" : "Settings") &&
+                 rail->property("text").toString() == (index ? "რელსი" : "Rail") &&
+                 status->property("text").toString() == (index ? "კავშირი არ არის" : "Not connected"),
+                 "language updates dialog and controller status");
+        r->shot(index ? "settings-ka.png" : "settings-en.png");
+      }
+    } else {
+      r->check(false, "settings controls found");
+    }
+    r->key(QEvent::KeyPress, Qt::Key_Escape);
+    r->key(QEvent::KeyRelease, Qt::Key_Escape);
+    return 250;
+  } << [r] {
+    auto *dialog = r->win->findChild<QObject *>("settingsDialog");
+    r->check(dialog && !dialog->property("visible").toBool(), "Escape closes settings");
+    return 100;
+  };
+
   // Sliders: a click moves nothing; a drag moves by the distance dragged.
   auto resetFrom = std::make_shared<double>(0);
   r->steps << [r, snap] {
@@ -140,8 +189,9 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     r->mouse(QEvent::MouseButtonPress, c, Qt::LeftButton);
     for (int i = 1; i <= 10; ++i)
       r->mouse(QEvent::MouseMove, c + QPointF(6 * i, 0), Qt::LeftButton);
-    QTimer::singleShot(1500, r->win, [r, c] { r->mouse(QEvent::MouseButtonRelease, c + QPointF(60, 0), Qt::NoButton); });
-    return 1900;
+    // Wait for the speed-limited joint to reach the requested value before releasing.
+    QTimer::singleShot(2300, r->win, [r, c] { r->mouse(QEvent::MouseButtonRelease, c + QPointF(60, 0), Qt::NoButton); });
+    return 2700;
   } << [r, moved, resetFrom] {
     const double range = r->studio->dofMax(J2) - r->studio->dofMin(J2);
     // the visual track is a bit narrower than the item, so allow some slack
@@ -234,14 +284,18 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
     r->check(std::abs(moved(J1)) < 1e-6 && std::abs(moved(J3)) < 1e-6, "only J2 moved");
     r->shot("ui_1_j2.png");
     snap();
-    r->j4Grabbable = r->dofUnder(r->linkPoint("link04", "link05", 0.5)) == J4;
-    r->drag(r->linkPoint("link04", "link05", 0.5), QPointF(0, 90), 1100);   // wrist pitch
+    // A radial drag barely changes the wrist angle. Drag across the projected link.
+    const auto pivot = r->linkPoint("link04", "link05", 0);
+    const auto wrist = r->linkPoint("link04", "link05", 0.5);
+    r->check(r->dofUnder(wrist) == J4, "wrist is pickable");
+    const auto radius = wrist - pivot;
+    const double length = std::hypot(radius.x(), radius.y());
+    const auto delta = length > 18 ? QPointF(-radius.y(), radius.x()) * (90 / length)
+                                   : QPointF(100, 0);
+    r->drag(wrist, delta, 1100);
     return 1500;
   } << [r, moved, snap] {
-    if (r->j4Grabbable)
-      r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
-    else
-      std::printf("skip  drag link04: the part isn't under the pointer at this window size\n");
+    r->check(std::abs(moved(J4)) > 0.1, QString("drag link04 moves J4 (%1 rad)").arg(moved(J4), 0, 'f', 3));
     snap();
     r->drag(r->linkPoint("carriage", "link00", 0.0), QPointF(160, 0), 3000);
     return 3600;
@@ -267,18 +321,12 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
              QString("playing (%1 s)").arg(r->studio->playPosition(), 0, 'f', 2));
     r->shot("ui_3_play.png");
     return 2500;
-  } << [r] {
-    r->check(!r->studio->playing(), "playback finished");
-    std::printf("%d failed\n", r->fails);
-    QCoreApplication::exit(r->fails);
-    return 0;
   };
 
   // Live mode against z1_ctrl / sim_ctrl (Z1_STUDIO_UITEST_LIVE=<ip>): replaces the offline end.
   const QString liveHost = qEnvironmentVariable("Z1_STUDIO_UITEST_LIVE");
   // (the live steps reuse atRelease from the offline release check)
   if (!liveHost.isEmpty()) {
-    r->steps.removeLast();
     r->steps << [r, liveHost] {
       r->studio->closeTake();
       r->studio->setLive(true);
@@ -321,7 +369,7 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
         qs += QString::number(r->studio->dofActual(d), 'f', 3) + " ";
       r->check(r->studio->linkStatus().contains("JOINTCTRL") && std::abs(r->studio->dofActual(J2)) < 0.1,
                "live: ` -> controller back to start, back in JOINTCTRL (q " + qs.trimmed() + ")");
-      r->check(r->studio->controlling() && r->studio->linkStatus().contains("Driving"),
+      r->check(r->driving(),
                "live: still in control after back to start (" + r->studio->linkStatus() + ")");
       snap();
       r->drag(r->linkPoint("link02", "link03", 0.5), QPointF(0, -120), 1500);
@@ -334,8 +382,63 @@ void startUiSelfTest(QQuickWindow *win, Controller *studio, const QString &dir) 
       r->check(!r->studio->controlling(), "live: = releases the arm for calibration (" + r->studio->linkStatus() + ")");
       return 2500;
     } << [r] {
-      r->check(r->studio->controlling() && r->studio->linkStatus().contains("Driving"),
+      r->check(r->driving(),
                "live: control taken again after calibration (" + r->studio->linkStatus() + ")");
+      r->studio->disconnectLink();
+      std::printf("%d failed\n", r->fails);
+      QCoreApplication::exit(r->fails);
+      return 0;
+    };
+  }
+
+  // Exercise the dialog against a loopback socket we own. Never fall back to an
+  // existing controller if either port is busy.
+  if (liveHost.isEmpty()) {
+    r->steps << [r] {
+      r->check(!r->studio->playing(), "playback finished");
+      auto *fake = new QUdpSocket(r->win);
+      Take take;
+      QString error;
+      if (!fake->bind(QHostAddress::LocalHost, proto::CTRL_PORT, QUdpSocket::DontShareAddress) ||
+          !trajfile::read(r->dir, "uitest", &take, &error) || take.arm.isEmpty()) {
+        r->check(false, "prepare isolated replay controller: " + error);
+        QCoreApplication::exit(r->fails);
+        return 0;
+      }
+      proto::RecvState state{};
+      state.state = proto::ArmFSMState::JOINTCTRL;
+      for (int i = 0; i < 7; ++i)
+        state.jointState[i].Pos = float(take.arm.first()[i]);
+      QObject::connect(fake, &QUdpSocket::readyRead, fake, [fake, state]() mutable {
+        while (fake->hasPendingDatagrams()) {
+          proto::SendCmd cmd{};
+          if (fake->readDatagram(reinterpret_cast<char *>(&cmd), sizeof cmd) != sizeof cmd) continue;
+          if (cmd.track)
+            for (int i = 0; i < 7; ++i)
+              state.jointState[i].Pos = cmd.valueUnion.jointCmd[i].Pos;
+          fake->writeDatagram(reinterpret_cast<const char *>(&state), sizeof state,
+                              QHostAddress::LocalHost, proto::CLIENT_PORT);
+        }
+      });
+      r->check(r->studio->connectLink("127.0.0.1", false), "loopback controller connected");
+      return 500;
+    } << [r] {
+      r->check(r->driving() && r->studio->loadTake("uitest"), "connected take loaded");
+      return 150;
+    } << [r] {
+      r->click("runTake");
+      return 300;
+    } << [r] {
+      r->check(r->studio->confirming() && !r->studio->executing(), "confirmation required");
+
+      r->click("confirmArmReplay");
+      return 500;
+    } << [r] {
+      r->check(r->studio->executing() && r->studio->playPosition() > 0, "connected replay running");
+      r->click("runTake");
+      return 250;
+    } << [r] {
+      r->check(!r->studio->executing() && r->driving(), "Stop returns to joint control");
       r->studio->disconnectLink();
       std::printf("%d failed\n", r->fails);
       QCoreApplication::exit(r->fails);

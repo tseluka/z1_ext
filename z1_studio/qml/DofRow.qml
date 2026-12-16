@@ -26,10 +26,11 @@ Rectangle {
         anchors.rightMargin: 8
         spacing: 8
         Label {
-            text: Studio.dofName(row.dof)
+            objectName: "dofName_" + row.dof
+            text: { Language.code; return Studio.dofName(row.dof) }
             color: row.selected ? "#9cc3ff" : "#d6dae2"
             font.bold: row.selected
-            Layout.preferredWidth: 54
+            Layout.preferredWidth: Language.code === "ka" ? 80 : 54
         }
         RelativeSlider {
             id: slider
@@ -58,7 +59,7 @@ Rectangle {
             enabled: { Studio.revision; return row.enabledForInput && Math.abs(Studio.dofTarget(row.dof)) > 1e-4 }
             ToolTip.visible: hovered
             ToolTip.delay: 500
-            ToolTip.text: "Reset to 0"
+            ToolTip.text: qsTr("Reset to 0")
             onClicked: {
                 row.picked()
                 Studio.resetDof(row.dof)

@@ -16,8 +16,15 @@ namespace z1 {
 class Controller;
 
 class KeyJog : public QObject {
+  Q_OBJECT
 public:
   explicit KeyJog(Controller *studio, QObject *parent = nullptr);
+
+  Q_INVOKABLE void setSuspended(bool suspended) {
+    suspended_ = suspended;
+    if (suspended)
+      releaseAll();
+  }
 
 protected:
   bool eventFilter(QObject *obj, QEvent *e) override;
@@ -25,6 +32,7 @@ protected:
 private:
   void update(int dof);
   void releaseAll();
+  bool suspended_ = false;
   Controller *studio_;
   QHash<int, QPair<int, int>> map_;   // Qt key -> (dof, direction)
   QSet<int> held_;

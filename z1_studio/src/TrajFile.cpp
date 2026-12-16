@@ -1,11 +1,14 @@
 #include "TrajFile.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextStream>
+
+#include <cmath>
 
 namespace z1::trajfile {
 namespace {
@@ -49,15 +52,15 @@ bool readRows(const QString &path, QVector<std::array<double, N>> *rows, QString
     const QList<QByteArray> cols = line.split(',');
     // index + N values (+ an empty field after the trailing comma)
     if (cols.size() < int(N) + 1) {
-      *error = QStringLiteral("%1 line %2: expected %3 values").arg(path).arg(lineNo).arg(N);
+      *error = QCoreApplication::translate("Studio", "%1 line %2: expected %3 values").arg(path).arg(lineNo).arg(N);
       return false;
     }
     std::array<double, N> r{};
     for (size_t k = 0; k < N; ++k) {
       bool ok = false;
       r[k] = cols[int(k) + 1].trimmed().toDouble(&ok);
-      if (!ok) {
-        *error = QStringLiteral("%1 line %2: bad number").arg(path).arg(lineNo);
+      if (!ok || !std::isfinite(r[k])) {
+        *error = QCoreApplication::translate("Studio", "%1 line %2: bad number").arg(path).arg(lineNo);
         return false;
       }
     }
@@ -82,11 +85,11 @@ QString railPath(const QString &dir, const QString &name) {
 
 bool write(const QString &dir, const QString &name, const Take &take, QString *error) {
   if (!validName(name)) {
-    *error = QStringLiteral("Use letters, digits, _ and - only.");
+    *error = QCoreApplication::translate("Studio", "Use letters, digits, _ and - only.");
     return false;
   }
   if (!QDir().mkpath(dir)) {
-    *error = QStringLiteral("Cannot create %1").arg(dir);
+    *error = QCoreApplication::translate("Studio", "Cannot create %1").arg(dir);
     return false;
   }
   if (!writeRows(armPath(dir, name), take.arm, error))

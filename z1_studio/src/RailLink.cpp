@@ -1,5 +1,6 @@
 #include "RailLink.h"
 
+#include <QCoreApplication>
 #include <algorithm>
 
 #include <QDir>
@@ -94,8 +95,8 @@ bool RailLink::open(const QString &port, QString *error) {
                          OPEN_EXISTING, 0, nullptr);
   if (h == INVALID_HANDLE_VALUE) {
     const DWORD e = GetLastError();
-    *error = e == ERROR_ACCESS_DENIED ? QStringLiteral("%1 is busy (close the Arduino Serial Monitor)").arg(port)
-                                      : QStringLiteral("cannot open %1 (error %2)").arg(port).arg(e);
+    *error = e == ERROR_ACCESS_DENIED ? QCoreApplication::translate("Studio", "%1 is busy (close the Arduino Serial Monitor)").arg(port)
+                                      : QCoreApplication::translate("Studio", "cannot open %1 (error %2)").arg(port).arg(e);
     return false;
   }
   DCB dcb{};
@@ -116,7 +117,7 @@ bool RailLink::open(const QString &port, QString *error) {
   t.ReadIntervalTimeout = MAXDWORD;     // reads return at once with what's there
   t.WriteTotalTimeoutConstant = 50;
   if (!SetCommState(h, &dcb) || !SetCommTimeouts(h, &t)) {
-    *error = QStringLiteral("cannot configure %1 (error %2)").arg(port).arg(GetLastError());
+    *error = QCoreApplication::translate("Studio", "cannot configure %1 (error %2)").arg(port).arg(GetLastError());
     CloseHandle(h);
     return false;
   }
@@ -125,14 +126,14 @@ bool RailLink::open(const QString &port, QString *error) {
   const int fd = ::open(QFile::encodeName(port).constData(), O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd < 0) {
     const int e = errno;
-    *error = e == EACCES ? QStringLiteral("no permission for %1 (add yourself to the uucp / dialout group)").arg(port)
-             : e == EBUSY ? QStringLiteral("%1 is busy (close the Arduino Serial Monitor)").arg(port)
-                          : QStringLiteral("cannot open %1: %2").arg(port, QString::fromLocal8Bit(std::strerror(e)));
+    *error = e == EACCES ? QCoreApplication::translate("Studio", "no permission for %1 (add yourself to the uucp / dialout group)").arg(port)
+             : e == EBUSY ? QCoreApplication::translate("Studio", "%1 is busy (close the Arduino Serial Monitor)").arg(port)
+                          : QCoreApplication::translate("Studio", "cannot open %1: %2").arg(port, QString::fromLocal8Bit(std::strerror(e)));
     return false;
   }
   termios tio{};
   if (tcgetattr(fd, &tio) != 0) {
-    *error = QStringLiteral("%1 is not a serial port").arg(port);
+    *error = QCoreApplication::translate("Studio", "%1 is not a serial port").arg(port);
     ::close(fd);
     return false;
   }
@@ -223,7 +224,7 @@ void RailLink::readAvailable() {
 #ifdef Q_OS_WIN
     DWORD n = 0;
     if (!h_ || !ReadFile(h_, tmp, sizeof tmp, &n, nullptr)) {
-      fail(QStringLiteral("rail Uno disconnected (%1)").arg(port_));
+      fail(QCoreApplication::translate("Studio", "rail Uno disconnected (%1)").arg(port_));
       return;
     }
     if (n == 0)
@@ -235,7 +236,7 @@ void RailLink::readAvailable() {
     if ((n < 0 && (errno == EAGAIN || errno == EINTR)) || (n == 0 && got))
       break;
     if (n <= 0) {
-      fail(QStringLiteral("rail Uno disconnected (%1)").arg(port_));
+      fail(QCoreApplication::translate("Studio", "rail Uno disconnected (%1)").arg(port_));
       return;
     }
     got = true;
@@ -273,7 +274,7 @@ void RailLink::tick() {
   const char c = want_ < 0 ? 'j' : want_ > 0 ? 'k' : 's';
   if (c != sent_ || (c != 's' && lastBeat_.elapsed() >= HEARTBEAT_MS)) {
     if (!writeByte(c)) {
-      fail(QStringLiteral("rail Uno disconnected (%1)").arg(port_));
+      fail(QCoreApplication::translate("Studio", "rail Uno disconnected (%1)").arg(port_));
       return;
     }
     sent_ = c;

@@ -195,7 +195,7 @@ Item {
             drag.y0 = e.y
             if (e.button === Qt.LeftButton) {
                 const p = pickDof(e.x, e.y)
-                if (p.dof >= 0) {
+                if (p.dof >= 0 && !Studio.inputLocked) {
                     beginJointDrag(p.dof, e.x, e.y, p.hit)
                     root.dofPicked(p.dof)
                     return
@@ -269,6 +269,7 @@ Item {
             font.pixelSize: 12
             text: {
                 Studio.revision
+                Language.code
                 const d = parent.d
                 if (d < 0) return ""
                 const v = Studio.dofValue(d)

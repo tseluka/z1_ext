@@ -10,6 +10,7 @@
 
 #include "Controller.h"
 #include "KeyJog.h"
+#include "Language.h"
 #include "PadJog.h"
 #include "UiSelfTest.h"
 
@@ -34,13 +35,18 @@ int main(int argc, char *argv[]) {
   QGuiApplication::setApplicationName("Z1 Studio");
   QQuickStyle::setStyle("Basic");
 
+  z1::Language language;
+  qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Language", &language);
   z1::Controller studio(findAssets());
   qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Studio", &studio);
   z1::KeyJog keyJog(&studio);
+  qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "KeyJog", &keyJog);
   z1::PadJog padJog(&studio);
   qmlRegisterSingletonInstance("Z1Studio.Core", 1, 0, "Pad", &padJog);
 
   QQmlApplicationEngine engine;
+  QObject::connect(&language, &z1::Language::codeChanged, &engine, &QQmlEngine::retranslate);
+  QObject::connect(&language, &z1::Language::codeChanged, &studio, &z1::Controller::linkChanged);
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                    [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Z1Studio", "Main");

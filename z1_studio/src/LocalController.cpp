@@ -3,6 +3,7 @@
 #ifdef Q_OS_LINUX
 #include "Z1Protocol.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QUdpSocket>
@@ -16,10 +17,10 @@ LocalController::LocalController() {
   child_.setProcessChannelMode(QProcess::ForwardedChannels);
   connect(&child_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
     if (error == QProcess::FailedToStart)
-      finished(QStringLiteral("Cannot start z1_ctrl: ") + child_.errorString());
+      finished(QCoreApplication::translate("Studio", "Cannot start z1_ctrl: ") + child_.errorString());
   });
   connect(&child_, &QProcess::finished, this, [this](int code) {
-    finished(QStringLiteral("z1_ctrl exited (code %1)").arg(code));
+    finished(QCoreApplication::translate("Studio", "z1_ctrl exited (code %1)").arg(code));
   });
   shutdown_.setInterval(3000);
   connect(&shutdown_, &QTimer::timeout, this, [this] { signalProcess(SIGKILL); });
@@ -27,10 +28,10 @@ LocalController::LocalController() {
 
 QString LocalController::start(const QString &program) {
   if (existing_ || child_.state() != QProcess::NotRunning)
-    return QStringLiteral("z1_ctrl is still running");
+    return QCoreApplication::translate("Studio", "z1_ctrl is still running");
   const QFileInfo binary(program);
   if (!binary.isFile() || !binary.isExecutable())
-    return QStringLiteral("Missing or non-executable controller: %1").arg(program);
+    return QCoreApplication::translate("Studio", "Missing or non-executable controller: %1").arg(program);
 
   // A controller still starting up may not have bound 8071 yet. Match its
   // executable and arguments, and keep a pidfd so PID reuse can't redirect a signal.
@@ -53,21 +54,21 @@ QString LocalController::start(const QString &program) {
         ::close(fd);
       if (match >= 0)
         ::close(match);
-      return QStringLiteral("Cannot manage the running z1_ctrl. Check for multiple instances or keyboard mode.");
+      return QCoreApplication::translate("Studio", "Cannot manage the running z1_ctrl. Check for multiple instances or keyboard mode.");
     }
     match = fd;
   }
   if (match >= 0) {
     existing_ = new QSocketNotifier(match, QSocketNotifier::Read, this);
     connect(existing_, &QSocketNotifier::activated, this, [this] {
-      finished(QStringLiteral("z1_ctrl exited"));
+      finished(QCoreApplication::translate("Studio", "z1_ctrl exited"));
     });
     return {};
   }
 
   QUdpSocket probe;
   if (!probe.bind(QHostAddress::AnyIPv4, proto::CTRL_PORT, QUdpSocket::DontShareAddress))
-    return QStringLiteral("UDP 8071 is busy. For Gazebo, select Use external controller.");
+    return QCoreApplication::translate("Studio", "UDP 8071 is busy. For Gazebo, select Use external controller.");
   probe.close();
   child_.setWorkingDirectory(binary.absolutePath());
   child_.start(binary.absoluteFilePath(), {});

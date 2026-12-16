@@ -3,6 +3,7 @@
 #include "CartesianJog.h"
 #include "Controller.h"
 
+#include <QCoreApplication>
 #include <cmath>
 #include <cstdio>
 
@@ -164,7 +165,7 @@ void PadJog::closePad(bool lost) {
   connected_ = false;
   releaseAll();
   if (lost) {
-    emit studio_->notice(QStringLiteral("Gamepad disconnected (%1).").arg(name_));
+    emit studio_->notice(QCoreApplication::translate("Studio", "Gamepad disconnected (%1).").arg(name_));
     scanTimer_.start();
   }
   emit changed();
@@ -188,12 +189,12 @@ void PadJog::scan() {
     yRange_[1] = caps.wYmax;
     name_ = QString::fromWCharArray(caps.szPname).simplified();
     if (name_.isEmpty())
-      name_ = QStringLiteral("Joystick %1").arg(id + 1);
+      name_ = QCoreApplication::translate("Studio", "Joystick %1").arg(id + 1);
     buttons_ = info.dwButtons;   // held at connect: ignored until released (like the js INIT events)
     connected_ = true;
     scanTimer_.stop();
     pollTimer_.start();
-    emit studio_->notice(QStringLiteral("Gamepad: %1").arg(name_));
+    emit studio_->notice(QCoreApplication::translate("Studio", "Gamepad: %1").arg(name_));
     emit changed();
     return;
   }
@@ -242,7 +243,7 @@ void PadJog::scan() {
     notifier_ = new QSocketNotifier(fd_, QSocketNotifier::Read, this);
     connect(notifier_, &QSocketNotifier::activated, this, &PadJog::readEvents);
     scanTimer_.stop();
-    emit studio_->notice(QStringLiteral("Gamepad: %1").arg(name_));
+    emit studio_->notice(QCoreApplication::translate("Studio", "Gamepad: %1").arg(name_));
     emit changed();
     readEvents();
     return;

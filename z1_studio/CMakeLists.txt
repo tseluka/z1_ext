@@ -5,14 +5,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Quick3D)
+find_package(Qt6 6.5 REQUIRED COMPONENTS LinguistTools Core Gui Network Qml Quick QuickControls2 Quick3D)
 qt_standard_project_setup(REQUIRES 6.5)
 if(QT_KNOWN_POLICY_QTP0004)
     qt_policy(SET QTP0004 NEW)
 endif()
 
 qt_add_executable(z1_studio WIN32 MACOSX_BUNDLE
-    src/main.cpp
+    src/main.cpp src/Language.h
     src/CartesianJog.cpp src/CartesianJog.h
     src/Controller.cpp src/Controller.h
     src/LocalController.cpp src/LocalController.h
@@ -40,6 +40,10 @@ qt_add_qml_module(z1_studio
     SOURCES
         src/MeshGeometry.cpp src/MeshGeometry.h
 )
+
+qt_add_translations(z1_studio
+    TS_FILES translations/z1_studio_ka.ts
+    RESOURCE_PREFIX "/i18n")
 
 target_include_directories(z1_studio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(z1_studio PRIVATE
@@ -101,6 +105,10 @@ if(Z1_STUDIO_TESTS)
             target_compile_definitions(z1_studio_localtest PRIVATE Z1_STUDIO_SOURCE_DIR="studio")
             target_link_libraries(z1_studio_localtest PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
         endif()
+        qt_add_executable(z1_studio_replaytest tests/replaytest.cpp ${controller_sources})
+        target_include_directories(z1_studio_replaytest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        target_compile_definitions(z1_studio_replaytest PRIVATE Z1_STUDIO_SOURCE_DIR="studio")
+        target_link_libraries(z1_studio_replaytest PRIVATE Qt6::Core Qt6::Gui Qt6::Network util)
         qt_add_executable(z1_studio_padtest tests/padtest.cpp ${controller_sources} src/PadJog.cpp)
         target_include_directories(z1_studio_padtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
         target_compile_definitions(z1_studio_padtest PRIVATE _USE_MATH_DEFINES

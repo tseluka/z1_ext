@@ -1,5 +1,6 @@
 #include "CartesianJog.h"
 
+#include <QCoreApplication>
 #include <QtMath>
 
 #include <algorithm>
@@ -77,7 +78,7 @@ bool CartesianJog::init(const Kinematics *kin, QString *error) {
   }
   if (base_ < 0 || flange_ < 0) {
     if (error)
-      *error = QStringLiteral("model.json has no link00 / link06");
+      *error = QCoreApplication::translate("Studio", "model.json has no link00 / link06");
     kin_ = nullptr;
     return false;
   }

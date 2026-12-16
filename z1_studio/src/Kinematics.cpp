@@ -1,5 +1,6 @@
 #include "Kinematics.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -37,7 +38,7 @@ const char *Kinematics::dofName(int dof) {
 bool Kinematics::load(const QString &assetsDir, QString *error) {
   QFile f(QDir(assetsDir).filePath("model.json"));
   if (!f.open(QIODevice::ReadOnly)) {
-    *error = QStringLiteral("Cannot open %1: %2").arg(f.fileName(), f.errorString());
+    *error = QCoreApplication::translate("Studio", "Cannot open %1: %2").arg(f.fileName(), f.errorString());
     return false;
   }
   QJsonParseError pe;
@@ -76,7 +77,7 @@ bool Kinematics::load(const QString &assetsDir, QString *error) {
     j.parentLink = linkIndex.value(j.parent, -1);
     j.childLink = linkIndex.value(j.child, -1);
     if (j.parentLink < 0 || j.childLink < 0) {
-      *error = QStringLiteral("Joint %1 references an unknown link").arg(j.name);
+      *error = QCoreApplication::translate("Studio", "Joint %1 references an unknown link").arg(j.name);
       return false;
     }
     for (int d = 0; d < DofCount; ++d)
@@ -89,7 +90,7 @@ bool Kinematics::load(const QString &assetsDir, QString *error) {
   }
   for (int d = 0; d < DofCount; ++d)
     if (dofJoint_[d] < 0) {
-      *error = QStringLiteral("model.json has no joint %1").arg(DOF_JOINTS[d]);
+      *error = QCoreApplication::translate("Studio", "model.json has no joint %1").arg(DOF_JOINTS[d]);
       return false;
     }
 

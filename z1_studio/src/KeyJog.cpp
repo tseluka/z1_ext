@@ -29,7 +29,7 @@ bool KeyJog::eventFilter(QObject *obj, QEvent *e) {
   if (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)
     return QObject::eventFilter(obj, e);
   // Events reach the filter once per receiver in the delivery chain; act on the window only.
-  if (!obj->isWindowType())
+  if (suspended_ || !obj->isWindowType())
     return false;
   auto *k = static_cast<QKeyEvent *>(e);
   if (k->key() == Qt::Key_QuoteLeft || k->key() == Qt::Key_Equal) {

@@ -1,5 +1,6 @@
 #include "Z1Link.h"
 
+#include <QCoreApplication>
 #include <QNetworkDatagram>
 
 #include <cstring>
@@ -15,11 +16,11 @@ bool Z1Link::open(const QString &host, QString *error) {
   close();
   QHostAddress addr(host.trimmed());
   if (addr.isNull()) {
-    *error = QStringLiteral("\"%1\" is not an IP address").arg(host);
+    *error = QCoreApplication::translate("Studio", "\"%1\" is not an IP address").arg(host);
     return false;
   }
   if (!sock_.bind(QHostAddress::AnyIPv4, proto::CLIENT_PORT)) {
-    *error = QStringLiteral("Cannot use UDP port %1 (another SDK client running?): %2")
+    *error = QCoreApplication::translate("Studio", "Cannot use UDP port %1 (another SDK client running?): %2")
                  .arg(proto::CLIENT_PORT)
                  .arg(sock_.errorString());
     return false;
@@ -71,7 +72,7 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
   if (phase_ == Phase::Off)
     return;
   if (phase_ != Phase::Mirror && !alive()) {
-    error_ = QStringLiteral("No arm state for %1 ms: control released").arg(WATCHDOG_MS);
+    error_ = QCoreApplication::translate("Studio", "No arm state for %1 ms: control released").arg(WATCHDOG_MS);
     resume_ = false;
     setPhase(Phase::Mirror);
   }
@@ -94,12 +95,12 @@ void Z1Link::tick(const std::array<double, 7> &q, const std::array<double, 7> &d
     setPhase(Phase::Tracking);
   }
   if (phase_ == Phase::Resume && commandSince_.elapsed() > 15000) {
-    error_ = QStringLiteral("The controller didn't return to joint control: control released");
+    error_ = QCoreApplication::translate("Studio", "The controller didn't return to joint control: control released");
     resume_ = false;
     setPhase(Phase::Mirror);
   }
   if (phase_ == Phase::Command && commandSince_.elapsed() > 2000) {
-    error_ = QStringLiteral("The controller didn't enter %1").arg(proto::stateName(commandState_));
+    error_ = QCoreApplication::translate("Studio", "The controller didn't enter %1").arg(proto::stateName(commandState_));
     resume_ = false;
     setPhase(Phase::Mirror);
   }

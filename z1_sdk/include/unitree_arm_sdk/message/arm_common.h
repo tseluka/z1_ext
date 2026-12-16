@@ -93,7 +93,7 @@ union ValueUnion{
 };
 
 struct SendCmd{
-    uint8_t head[2];
+    uint6_t head[2];
     ArmFSMState state;
     bool track;// whether let arm track jointCmd in State_JOINTCTRL or posture[0] in State_CARTESIAN
     ValueUnion valueUnion;
